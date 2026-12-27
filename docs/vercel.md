@@ -1,6 +1,6 @@
 # Deploy the Relay demo on Vercel
 
-The repository includes the Vite frontend, one Node.js function for the Express API, and a PostgreSQL store. The production URL opens a public demo with ten fictional shipments and a browser-local TMS simulation. Visitors can reply as the customer, take over as ops, and inspect the timeline. Reloading resets the demo. The authenticated desk at `/ops` uses PostgreSQL and the sandbox. The server creates its four tables on first use.
+The repository includes the Vite frontend, one Node.js function for the Express API, and a PostgreSQL store. The production homepage introduces Relay and links to `/demo`, with ten fictional shipments and a browser-local TMS simulation. Visitors can reply as the customer, take over as ops, and inspect the timeline. Reloading resets the demo. The authenticated desk at `/ops` uses PostgreSQL and the sandbox. The server creates its four tables on first use.
 
 ## Import and connect
 
@@ -28,7 +28,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ## Verify the hosted demo
 
 1. Open `/api/health` on the deployment. Expect `ok: true`, `storage: "postgres"`, `tmsConfigured: true` and `evalHooksEnabled: true` for the evaluation setup. A 503 indicates missing configuration or a database initialization problem.
-2. Open `/` in a private browser window and check that the demo loads without credentials. Open `/ops` and sign in with username `ops` and the ops password. A request to `/api/ops/overview` without credentials should return 401. Check that the evaluator can reach the two POST routes without a Vercel login wall.
+2. Open `/` in a private browser window and select **Open interactive demo** to reach `/demo` without credentials. Open `/ops` and sign in with username `ops` and the ops password. A request to `/api/ops/overview` without credentials should return 401. Check that the evaluator can reach the two POST routes without a Vercel login wall.
 3. Click **Sync TMS**. Allow about two minutes for a 2,000-row feed. Open a fresh sandbox AWB, start a conversation and select **Customer chat**. Send “Tomorrow morning” and inspect the proposed date. Confirm the slot. Compare the desk timeline with the TMS shipment and check for a single booking.
 4. Reload the desk and customer chat. After a redeploy, check that the conversation and timeline persist. The [demo report](demo-test-report.md) includes the sandbox read-back commands.
 

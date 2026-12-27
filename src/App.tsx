@@ -130,7 +130,7 @@ export function App({ demo }: { demo?: DemoDesk }) {
 
   return <div className="app-shell">
     <header className="topbar">
-      <div className="brand-mark"><span className="brand-glyph"><Sparkles size={17} /></span><span>Relay</span></div>
+      <a href="/" className="brand-mark" aria-label="Relay overview"><span className="brand-glyph"><Sparkles size={17} /></span><span>Relay</span></a>
       <nav><span className="nav-item active"><Activity size={16} /> Resolution desk</span></nav>
       <div className="top-actions"><span className="live"><i /> {demo ? "Public demo" : "Live"}</span></div>
     </header>

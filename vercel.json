@@ -9,6 +9,7 @@
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/index?relayPath=:path*" },
     { "source": "/chat", "destination": "/index.html" },
+    { "source": "/demo", "destination": "/index.html" },
     { "source": "/ops", "destination": "/index.html" }
   ],
   "crons": [{ "path": "/api/cron", "schedule": "0 3 * * *" }]

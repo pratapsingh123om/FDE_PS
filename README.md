@@ -36,7 +36,7 @@ npm run build
 npm start
 ```
 
-The built app serves the [public demo](http://127.0.0.1:8787) and the [sandbox ops desk](http://127.0.0.1:8787/ops). The demo uses fictional shipments and runs the conversation engine in the browser. Its changes reset on reload.
+The built app serves the [overview](http://127.0.0.1:8787), [public demo](http://127.0.0.1:8787/demo) and [sandbox ops desk](http://127.0.0.1:8787/ops). The demo uses fictional shipments and runs the conversation engine in the browser. Its changes reset on reload.
 
 ## Verify
 
