@@ -1,0 +1,8 @@
+data/
+*.zip
+*.jsonl
+client_brief.md
+kickoff_transcript.md
+.env*
+node_modules/
+dist/

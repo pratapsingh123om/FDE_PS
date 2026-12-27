@@ -8,22 +8,28 @@ import { config } from "./config.js";
 import type { Conversation } from "./domain.js";
 import { safeLog } from "./privacy.js";
 import { SecretStore } from "./secrets.js";
-import { Store } from "./store.js";
+import { Store, type Repository } from "./store.js";
+import { PostgresStore } from "./postgres.js";
 import { TmsClient, TmsError } from "./tms/client.js";
 
 export async function createApplication() {
-  const store = new Store(config.runtimePath, config.seedPath);
+  const database = config.databaseUrl ? new PostgresStore(config.databaseUrl, config.relaySecret) : undefined;
+  const local = database ? undefined : new Store(config.runtimePath, config.seedPath);
+  const store: Repository = database ?? local!;
+  await store.init();
   const secrets = new SecretStore(config.secretsPath);
-  await Promise.all([store.init(), secrets.init()]);
-  await secrets.ensureSandboxKey(config.tmsBaseUrl, config.tmsApiKey, config.autoCreateSandbox).catch((error) => {
-    safeLog("warn", "Local sandbox bootstrap skipped", { error: String(error) });
-    return "";
-  });
+  if (local) {
+    await secrets.init();
+    await secrets.ensureSandboxKey(config.tmsBaseUrl, config.tmsApiKey, config.autoCreateSandbox).catch(() => {
+      safeLog("warn", "Local sandbox bootstrap skipped");
+    });
+  }
   const defaultKey = () => secrets.getTmsKey(config.tmsApiKey);
+  const clientFor = (key: string) => new TmsClient(config.tmsBaseUrl, key, database?.reserveRequest.bind(database));
   const brandPolicies = JSON.parse(readFileSync(config.brandConfigPath, "utf8")) as BrandPolicies;
   const engine = new ConversationEngine(
     store,
-    (key) => new TmsClient(config.tmsBaseUrl, key),
+    clientFor,
     defaultKey,
     config.reminderAfterMs,
     config.handoffAfterMs,
@@ -33,10 +39,10 @@ export async function createApplication() {
   let inFlight: Promise<number> | undefined;
   const syncTms = () => {
     if (inFlight) return inFlight;
-    inFlight = (async () => {
+    const run = async () => {
       const key = defaultKey();
       if (!key) throw new TmsError("TMS is not configured", 503);
-      const events = await new TmsClient(config.tmsBaseUrl, key).listNdrs();
+      const events = await clientFor(key).listNdrs();
       await store.addNdrs(events);
       if (config.autoStartNdr) {
         for (const event of events) {
@@ -44,11 +50,12 @@ export async function createApplication() {
         }
       }
       return events.length;
-    })().finally(() => { inFlight = undefined; });
+    };
+    inFlight = (database ? database.withLock("feed", run) : run()).finally(() => { inFlight = undefined; });
     return inFlight;
   };
-  void engine.recover().catch(() => safeLog("error", "Recovery needs review"));
-  if (config.autoSyncTms && defaultKey()) {
+  if (local) void engine.recover().catch(() => safeLog("error", "Recovery needs review"));
+  if (local && config.autoSyncTms && defaultKey()) {
     const poll = () => syncTms().catch(() => safeLog("warn", "TMS poll failed"));
     void poll();
     setInterval(poll, config.tmsPollIntervalMs).unref();
@@ -82,18 +89,28 @@ export async function createApplication() {
     next();
   });
 
-  app.get("/api/health", (_request, response) => response.json({ ok: true, tmsConfigured: Boolean(defaultKey()), evalHooksEnabled: config.evalHooksEnabled }));
+  app.get("/api/health", (_request, response) => response.json({
+    ok: true, storage: database ? "postgres" : "local", tmsConfigured: Boolean(defaultKey()), evalHooksEnabled: config.evalHooksEnabled,
+  }));
+  app.get("/api/cron", asyncRoute(async (request, response) => {
+    if (!config.cronSecret || request.get("authorization") !== "Bearer " + config.cronSecret) return response.sendStatus(401);
+    await engine.recover();
+    await engine.processReminders();
+    const synced = config.autoSyncTms && defaultKey() ? await syncTms() : 0;
+    response.json({ ok: true, synced });
+  }));
   app.get("/api/ops/brand-config", (_request, response) => response.json(brandPolicies));
 
-  app.get("/api/ops/overview", (_request, response) => {
-    const conversations = store.listConversations();
-    response.json({ metrics: metrics(conversations), conversations, ndrs: store.listNdrs() });
-  });
-  app.get("/api/ops/conversations/:id", (request, response) => {
-    const conversation = store.getConversation(String(request.params.id));
+  app.get("/api/ops/overview", asyncRoute(async (_request, response) => {
+    if (database) await engine.processReminders();
+    const [conversations, ndrs] = await Promise.all([store.listConversations(), store.listNdrs()]);
+    response.json({ metrics: metrics(conversations), conversations, ndrs });
+  }));
+  app.get("/api/ops/conversations/:id", asyncRoute(async (request, response) => {
+    const conversation = await store.getConversation(String(request.params.id));
     if (!conversation) return response.status(404).json({ error: "Conversation not found" });
     response.json(conversation);
-  });
+  }));
   app.post("/api/ops/conversations", asyncRoute(async (request, response) => {
     const body = z.object({ awb: z.string().trim().min(3).max(80) }).parse(request.body);
     const result = await engine.start(body.awb);
@@ -113,21 +130,24 @@ export async function createApplication() {
     response.json({ synced: await syncTms() });
   }));
   app.get("/api/ops/events", (request, response) => {
+    if (!local) return response.status(204).end();
     response.writeHead(200, {
       "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive",
     });
     const send = (payload: unknown) => response.write(`data: ${JSON.stringify(payload)}\n\n`);
     send({ event: "connected", at: new Date().toISOString() });
-    store.on("change", send);
+    local.on("change", send);
     const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 20_000);
-    request.on("close", () => { clearInterval(heartbeat); store.off("change", send); });
+    request.on("close", () => { clearInterval(heartbeat); local.off("change", send); });
   });
 
-  app.get("/api/chat/:id", (request, response) => {
-    const c = store.getConversation(String(request.params.id));
+  app.get("/api/chat/:id", asyncRoute(async (request, response) => {
+    const id = String(request.params.id);
+    if (database) await engine.processReminders(Date.now(), id);
+    const c = await store.getConversation(id);
     if (!c) return response.status(404).json({ error: "Conversation not found" });
     response.json({ brand: c.brand, status: c.status, messages: c.messages });
-  });
+  }));
   app.post("/api/chat/:id/messages", asyncRoute(async (request, response) => {
     const body = z.object({ text: z.string().trim().min(1).max(2000) }).parse(request.body);
     const replies = await engine.receiveCustomerMessage(String(request.params.id), body.text);
@@ -148,7 +168,7 @@ export async function createApplication() {
   }));
 
   app.use("/api", (_request, response) => response.status(404).json({ error: "Not found" }));
-  if (existsSync(config.webDistPath)) {
+  if (!config.hosted && existsSync(config.webDistPath)) {
     app.use(express.static(config.webDistPath));
     app.get("/{*splat}", (_request, response) => response.sendFile(path.join(config.webDistPath, "index.html")));
   }
@@ -165,9 +185,11 @@ export async function createApplication() {
     response.status(status).json({ error: message });
   });
 
-  const reminderTimer = setInterval(() => engine.processReminders().catch(() => safeLog("error", "Reminder worker failed")), 5_000);
-  reminderTimer.unref();
-  return { app, store, engine, syncTms };
+  if (local) {
+    const timer = setInterval(() => engine.processReminders().catch(() => safeLog("error", "Reminder worker failed")), 5_000);
+    timer.unref();
+  }
+  return { app, store, engine, syncTms, close: () => database?.close() };
 }
 
 function asyncRoute(handler: (request: Request, response: Response, next: NextFunction) => Promise<unknown>) {

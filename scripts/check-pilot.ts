@@ -14,6 +14,8 @@ await secrets.init();
 const key = secrets.getTmsKey(config.tmsApiKey);
 assert(key);
 config.runtimePath = join(await mkdtemp(join(tmpdir(), "relay-check-")), "runtime.json");
+config.databaseUrl = "";
+config.hosted = false;
 config.autoSyncTms = false;
 config.evalHooksEnabled = true;
 const tms = new TmsClient(config.tmsBaseUrl, key);
@@ -106,7 +108,7 @@ try {
   assert.equal(overview.metrics.resolved, selected.length);
   if (sync) {
     const { synced } = await sync;
-    const rows = store.listNdrs().filter(n => !n.awb.startsWith("DLVSAMPLE"));
+    const rows = (await store.listNdrs()).filter(n => !n.awb.startsWith("DLVSAMPLE"));
     assert.equal(new Set(rows.map(n => n.awb)).size, synced);
     console.log("Full sync", synced, "unique sandbox rows");
   }

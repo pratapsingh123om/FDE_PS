@@ -4,7 +4,28 @@ import path from "node:path";
 import type { Conversation, NdrEvent, NdrListItem, RuntimeData } from "./domain.js";
 import { detectLanguage } from "./agent/language.js";
 
-export class Store extends EventEmitter {
+type Result<T> = T | Promise<T>;
+export interface Repository {
+  init(): Promise<void>;
+  listConversations(): Result<Conversation[]>;
+  listNdrs(): Result<NdrListItem[]>;
+  getConversation(id: string): Result<Conversation | undefined>;
+  addNdrs(events: NdrEvent[]): Promise<void>;
+  addConversation(conversation: Conversation, tenantKey?: string): Promise<Conversation>;
+  saveConversation(conversation: Conversation, event?: string): Promise<void>;
+  readKey?(id: string): Promise<string | undefined>;
+  withLock?<T>(id: string, work: () => Promise<T>): Promise<T>;
+}
+
+export function listItem(ndr: NdrEvent, conversationId?: string): NdrListItem {
+  return {
+    awb: ndr.awb, brand: ndr.brand, reasonCode: ndr.reason_code, attemptedAt: ndr.attempted_at,
+    language: detectLanguage("", ndr.customer.preferred_language), city: ndr.address.city,
+    codAmount: ndr.cod_amount, conversationId,
+  };
+}
+
+export class Store extends EventEmitter implements Repository {
   private data: RuntimeData = { conversations: [], ndrs: [] };
   private writeQueue: Promise<void> = Promise.resolve();
 
@@ -33,16 +54,7 @@ export class Store extends EventEmitter {
   }
 
   private toListItem(ndr: NdrEvent): NdrListItem {
-    return {
-      awb: ndr.awb,
-      brand: ndr.brand,
-      reasonCode: ndr.reason_code,
-      attemptedAt: ndr.attempted_at,
-      language: detectLanguage("", ndr.customer.preferred_language),
-      city: ndr.address.city,
-      codAmount: ndr.cod_amount,
-      conversationId: this.data.conversations.find((c) => c.awb === ndr.awb)?.id,
-    };
+    return listItem(ndr, this.data.conversations.find(c => c.awb === ndr.awb)?.id);
   }
 
   listConversations() { return [...this.data.conversations].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }

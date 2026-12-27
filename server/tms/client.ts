@@ -4,11 +4,13 @@ import { safeLog } from "../privacy.js";
 
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
 
+type Reserve = (tenant: string, limit: number) => Promise<number>;
+
 class RollingRateLimiter {
   private timestamps: number[] = [];
   private queue = Promise.resolve();
 
-  schedule<T>(work: () => Promise<T>, feed = false): Promise<T> {
+  schedule<T>(work: () => Promise<T>, feed = false, reserve?: () => Promise<number>): Promise<T> {
     const acquire = async (): Promise<number> => {
       const now = Date.now();
       this.timestamps = this.timestamps.filter(time => now - time < 60_000);
@@ -20,8 +22,8 @@ class RollingRateLimiter {
     // A sleeping feed page must leave room for shipment reads and confirmed writes.
     const result = (async () => {
       while (true) {
-        const turn = this.queue.then(acquire);
-        this.queue = turn.then(() => undefined);
+        const turn = this.queue.then(reserve ?? acquire);
+        this.queue = turn.then(() => undefined, () => undefined);
         const delay = await turn;
         if (!delay) return work();
         await new Promise(resolve => setTimeout(resolve, delay));
@@ -45,11 +47,13 @@ export class TmsError extends Error {
 export class TmsClient {
   private readonly limiter: RollingRateLimiter;
 
-  constructor(private readonly baseUrl: string, private readonly apiKey: string) {
+  constructor(private readonly baseUrl: string, private readonly apiKey: string, private readonly reserve?: Reserve) {
     this.limiter = limiterFor(apiKey);
   }
 
   private async request<T>(path: string, init: RequestInit = {}, attempts = 5): Promise<T> {
+    const feed = path.startsWith("/v1/ndr?status=");
+    const tenant = createHash("sha256").update(this.apiKey).digest("hex");
     let lastError: unknown;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
@@ -61,7 +65,7 @@ export class TmsClient {
             ...init.headers,
           },
           signal: AbortSignal.timeout(12_000),
-        }), path.startsWith("/v1/ndr?status="));
+        }), feed, this.reserve ? () => this.reserve!(tenant, feed ? 24 : 30) : undefined);
         const raw = await response.text();
         let body: unknown = undefined;
         try { body = raw ? JSON.parse(raw) : undefined; } catch { body = raw; }

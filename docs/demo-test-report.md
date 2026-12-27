@@ -95,7 +95,7 @@ $shipment.next_attempt
 | Gate | What to verify before sharing the demo |
 |---|---|
 | Public repository | Create the public repo after brief unlock. Inspect staged files and history for keys, runtime data, raw customer records and the pilot archive. The current folder has no Git history. |
-| Hosted runtime | The local entry point binds to `127.0.0.1`. For a Vercel demo, provide a reachable API and persistent storage. The current file store, process timers, in-memory key vault and rate limiter assume one long-running instance. Verify restart recovery and the live desk connection on the actual host. |
+| Hosted runtime | Follow the [Vercel setup guide](vercel.md). The function uses PostgreSQL for shared state, encrypted tenant keys and rate limits. Verify restart recovery and the live desk connection on the actual host. |
 | Access | Require `OPS_TOKEN` over HTTPS and check that anonymous requests to `/api/ops/overview` receive 401. Keep customer links private. Enable `EVAL_HOOKS_ENABLED=true` on the evaluator deployment as required. Test the exact two POST contracts against that URL. |
 | Browser | Check the browser console, live drawer refresh, repeated sync clicks, offline sync, a 2,000-character mixed-script message, keyboard navigation and the specified desktop sizes at 125% zoom. |
 | Polling | Enable `AUTO_SYNC_TMS` and `AUTO_START_NDR` for a controlled run. Create a fresh NDR and check that a chat opens after polling. The operator currently shares the link. Measure actual outreach separately. |

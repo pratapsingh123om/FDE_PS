@@ -1,0 +1,41 @@
+# Deploy the Relay demo on Vercel
+
+The repository includes the Vite frontend, one Node.js function for the Express API, and a PostgreSQL store. The server creates its four tables on first use. A fresh deployment starts with an empty desk. Use the sandbox feed or evaluation endpoints to start conversations.
+
+## Import and connect
+
+1. Import [FDE_PS](https://github.com/pratapsingh123om/FDE_PS) from GitHub in Vercel. Choose the repository root, Vite and Node.js 24. The checked-in [Vercel configuration](../vercel.json) sets the build command, output directory, API routes and daily job.
+2. Attach a PostgreSQL database from the [Vercel Marketplace](https://vercel.com/docs/postgres), such as Neon. Connect it to the same project and environment as the demo. Use the pooled connection string as `DATABASE_URL` or `POSTGRES_URL`. The database role needs permission to create tables in its default schema. Use a dedicated database for the demo.
+3. Add the environment variables below to Production. If you connected storage after the first deployment, redeploy with the updated variables. Keep all secrets server-side and use separate databases for preview and production.
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string. The server also accepts `POSTGRES_URL`. |
+| `RELAY_SECRET` | Stable random secret of at least 32 characters. This encrypts tenant credentials for later conversation turns. Keep the same value across redeployments. |
+| `OPS_TOKEN` | Separate random password for the desk. The username is `ops`. |
+| `CRON_SECRET` | Separate random secret for the [scheduled endpoint](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs). Vercel supplies it as a bearer token. |
+| `TMS_API_KEY` | Your sandbox tenant key for **Sync TMS** and operator-started conversations. Evaluation requests supply their own tenant keys. |
+| `EVAL_HOOKS_ENABLED` | Set to `true` on the evaluation deployment. The hosted default is `false`. |
+| `AUTO_SYNC_TMS` | Optional. Set to `true` to import the feed on scheduled runs. |
+| `AUTO_START_NDR` | Optional. Set to `true` to start chats for recent NDRs during sync. Operators share the customer links. |
+
+Generate a different secret for each secret field with this command. Store the output directly in Vercel's environment settings.
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+## Verify the hosted demo
+
+1. Open `/api/health` on the deployment. Expect `ok: true`, `storage: "postgres"`, `tmsConfigured: true` and `evalHooksEnabled: true` for the evaluation setup. A 503 indicates missing configuration or a database initialization problem.
+2. Open `/` and sign in with username `ops` and the ops password. A request to `/api/ops/overview` without credentials should return 401. Check that the evaluator can reach the two POST routes without a Vercel login wall.
+3. Click **Sync TMS**. Allow about two minutes for a 2,000-row feed. Open a fresh sandbox AWB, start a conversation and select **Customer chat**. Send “Tomorrow morning” and inspect the proposed date. Confirm the slot. Compare the desk timeline with the TMS shipment and check for a single booking.
+4. Reload the desk and customer chat. After a redeploy, check that the conversation and timeline persist. The [demo report](demo-test-report.md) includes the sandbox read-back commands.
+
+## Timing and persistence
+
+Hosted desks refresh every five seconds and customer chats every two seconds. The server processes due reminders when the desk or chat is open and during the scheduled job. The included 03:00 UTC daily schedule fits [Vercel Hobby](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). With the desk closed, a reminder or recovery may wait until the next request or scheduled run. For a 30-minute unattended outreach target, use a scheduler that invokes `/api/cron` more frequently with the same bearer secret.
+
+PostgreSQL stores conversations, timelines, the feed, per-tenant request counts and short-lived operation leases. The evaluation tenant key is encrypted separately from the API payload. Changing `RELAY_SECRET` prevents decryption of existing keys. The local JSON files stay on your machine.
+
+For a local database integration check, point `TEST_DATABASE_URL` at a disposable PostgreSQL database with permission to create schemas, then run `npm test -- tests/postgres.test.ts`. The test creates a unique schema, exercises the API across independent instances and removes that schema when finished.

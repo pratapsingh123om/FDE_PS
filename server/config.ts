@@ -4,8 +4,12 @@ const bool = (value: string | undefined, fallback: boolean) =>
   value == null ? fallback : value.toLowerCase() === "true";
 
 export const config = {
+  hosted: process.env.VERCEL === "1",
+  databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || "",
+  relaySecret: process.env.RELAY_SECRET ?? "",
+  cronSecret: process.env.CRON_SECRET ?? "",
   port: Number(process.env.PORT ?? 8787),
-  evalHooksEnabled: bool(process.env.EVAL_HOOKS_ENABLED, true),
+  evalHooksEnabled: bool(process.env.EVAL_HOOKS_ENABLED, process.env.VERCEL !== "1"),
   tmsBaseUrl: process.env.TMS_BASE_URL ?? "https://d2fx6o52qv8n2b.cloudfront.net",
   tmsApiKey: process.env.TMS_API_KEY ?? "",
   autoCreateSandbox: bool(process.env.AUTO_CREATE_SANDBOX, true),

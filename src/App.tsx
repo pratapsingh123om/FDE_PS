@@ -72,6 +72,10 @@ export function App() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (import.meta.env.PROD) {
+      const timer = setInterval(() => void load(), 5000);
+      return () => clearInterval(timer);
+    }
     const events = new EventSource("/api/ops/events");
     events.onmessage = () => void load();
     events.onerror = () => setError("Connection interrupted. Reconnecting…");

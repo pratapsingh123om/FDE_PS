@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Conversation, Language, Message, NdrEvent, PendingAction, TimelineEvent } from "../domain.js";
 import { maskPhone, safeLog } from "../privacy.js";
-import type { Store } from "../store.js";
+import type { Repository } from "../store.js";
 import { TmsClient, TmsError } from "../tms/client.js";
 import { detectLanguage, noPattern, t, yesPattern } from "./language.js";
 
@@ -16,6 +16,7 @@ export class ConversationEngine {
   private readonly queues = new Map<string, Promise<unknown>>();
 
   private async serial<T>(id: string, work: () => Promise<T>): Promise<T> {
+    if (this.store.withLock) return this.store.withLock(id, work);
     const previous = this.queues.get(id) ?? Promise.resolve();
     const running = previous.catch(() => undefined).then(work);
     this.queues.set(id, running);
@@ -24,7 +25,7 @@ export class ConversationEngine {
   }
 
   constructor(
-    private readonly store: Store,
+    private readonly store: Repository,
     private readonly tmsFactory: TmsFactory,
     private readonly defaultKey: () => string,
     private readonly reminderAfterMs: number,
@@ -47,13 +48,14 @@ export class ConversationEngine {
   private async open(ndr: NdrEvent, key: string) {
     const tenant = fingerprint(key);
     const contactHash = fingerprint(tenant + ":" + ndr.customer.phone.replace(/\D/g, ""));
-    const existing = this.store.listConversations().find(c => c.awb === ndr.awb && c.ndrId === ndr.ndr_id);
+    const conversations = await this.store.listConversations();
+    const existing = conversations.find(c => c.awb === ndr.awb && c.ndrId === ndr.ndr_id);
     if (existing) {
       if (existing.tenant && existing.tenant !== tenant) throw new TmsError("Tenant mismatch", 403);
-      this.keyVault.set(existing.id, key);
+      if (!this.store.readKey) this.keyVault.set(existing.id, key);
       return { conversation: existing, replies: existing.status === "opted_out" ? [] : existing.messages.filter(m => m.role === "agent").slice(0, 1) };
     }
-    const suppressed = this.store.listConversations().some(c => c.status === "opted_out" && (c.awb === ndr.awb || c.contactHash === contactHash));
+    const suppressed = conversations.some(c => c.status === "opted_out" && (c.awb === ndr.awb || c.contactHash === contactHash));
     const detectedLanguage = detectLanguage("", ndr.customer.preferred_language);
     const language = this.policyFor(ndr.brand).languages.includes(detectedLanguage) ? detectedLanguage : "en";
     const createdAt = now();
@@ -76,8 +78,8 @@ export class ConversationEngine {
     }
     const reply = this.agentMessage(conversation, this.initialMessage(ndr, language));
     this.addTimeline(conversation, "customer.contacted", "Customer contacted", `First message sent in ${language}`);
-    await this.store.addConversation(conversation);
-    this.keyVault.set(conversation.id, key);
+    await this.store.addConversation(conversation, key);
+    if (!this.store.readKey) this.keyVault.set(conversation.id, key);
     return { conversation, replies: [reply] };
   }
 
@@ -86,7 +88,7 @@ export class ConversationEngine {
   }
 
   private async receive(id: string, text: string) {
-    const conversation = this.requireConversation(id);
+    const conversation = await this.requireConversation(id);
     if (conversation.status === "opted_out") return [];
     const customer = this.message("customer", text);
     conversation.messages.push(customer);
@@ -160,7 +162,7 @@ export class ConversationEngine {
   }
 
   private async sendHuman(id: string, text: string) {
-    const conversation = this.requireConversation(id);
+    const conversation = await this.requireConversation(id);
     if (!conversation.humanTakeover || conversation.status !== "handoff" || conversation.writing) throw new TmsError("Human reply unavailable", 409);
     if (isForbiddenPromiseRequest(text)) throw new TmsError("Refunds, discounts and free delivery are restricted", 409);
     conversation.messages.push(this.message("human", text));
@@ -175,7 +177,7 @@ export class ConversationEngine {
   }
 
   private async updateTakeover(id: string, enabled: boolean) {
-    const conversation = this.requireConversation(id);
+    const conversation = await this.requireConversation(id);
     if (["resolved", "closed", "opted_out"].includes(conversation.status) || conversation.writing) throw new TmsError("Conversation unavailable", 409);
     conversation.pendingAction = undefined;
     conversation.draft = undefined;
@@ -190,10 +192,13 @@ export class ConversationEngine {
     return conversation;
   }
 
-  async processReminders(at = Date.now()) {
-    for (const conversation of this.store.listConversations()) {
-      if (!conversation.nextReminderAt || Date.parse(conversation.nextReminderAt) > at) continue;
-      await this.serial(conversation.id, async () => {
+  async processReminders(at = Date.now(), id?: string) {
+    const candidates = id ? [await this.store.getConversation(id)] : await this.store.listConversations();
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      if (!candidate.nextReminderAt || Date.parse(candidate.nextReminderAt) > at) continue;
+      await this.serial(candidate.id, async () => {
+        const conversation = await this.requireConversation(candidate.id);
         if (!conversation.nextReminderAt || conversation.humanTakeover || conversation.status !== "active") return;
         if (Date.parse(conversation.nextReminderAt) > at) return;
         if (conversation.reminderCount === 0) {
@@ -250,7 +255,7 @@ export class ConversationEngine {
     if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return { reply: t(lang, "bad_pincode") };
     if (!line1 || !landmark || !pincode) return { reply: t(lang, "need_address") };
     try {
-      const result = await this.getTms(conversation).checkPincode(pincode);
+      const result = await (await this.getTms(conversation)).checkPincode(pincode);
       if (result.serviceable !== true || result.valid === false) {
         conversation.draft.pincode = undefined;
         return { reply: t(lang, "not_serviceable") };
@@ -266,9 +271,11 @@ export class ConversationEngine {
   }
 
   async recover() {
-    for (const c of this.store.listConversations()) {
-      if (!c.writing) continue;
-      await this.serial(c.id, async () => {
+    for (const candidate of await this.store.listConversations()) {
+      if (!candidate.writing) continue;
+      await this.serial(candidate.id, async () => {
+        const c = await this.requireConversation(candidate.id);
+        if (!c.writing) return;
         if (c.status === "opted_out") await this.writeOptOut(c);
         else if (c.pendingAction) await this.executePending(c, true);
       });
@@ -284,7 +291,7 @@ export class ConversationEngine {
       await this.store.saveConversation(conversation);
     }
     try {
-      const tms = this.getTms(conversation);
+      const tms = await this.getTms(conversation);
       const shipment = await tms.getShipment(conversation.awb);
       const status = String(shipment.status ?? "").toUpperCase();
       if (!status || shipment.opted_out === true || /DELIVERED|RETURN|RTO|CANCEL|IN_TRANSIT|REATTEMPT_SCHEDULED/.test(status)) {
@@ -363,7 +370,8 @@ export class ConversationEngine {
 
   private async writeOptOut(conversation: Conversation) {
     try {
-      await this.getTms(conversation).write(conversation.awb, "opt-out", {}, fingerprint(conversation.awb + ":opt-out"));
+      const tms = await this.getTms(conversation);
+      await tms.write(conversation.awb, "opt-out", {}, fingerprint(conversation.awb + ":opt-out"));
       conversation.writing = false;
       this.addTimeline(conversation, "tms.opt_out", "TMS opt-out recorded");
     } catch {
@@ -401,8 +409,8 @@ export class ConversationEngine {
     return conversation.reasonCode === "ADDRESS_ISSUE" ? "need_address" : "need_schedule";
   }
 
-  private getTms(conversation: Conversation) {
-    const key = this.keyVault.get(conversation.id) || this.defaultKey();
+  private async getTms(conversation: Conversation) {
+    const key = this.keyVault.get(conversation.id) || await this.store.readKey?.(conversation.id) || this.defaultKey();
     if (!key || (conversation.tenant && conversation.tenant !== fingerprint(key))) throw new Error("TMS key is unavailable for this conversation");
     return this.tmsFactory(key);
   }
@@ -425,8 +433,8 @@ export class ConversationEngine {
     return { reply: t(conversation.language, "human") };
   }
 
-  private requireConversation(id: string) {
-    const conversation = this.store.getConversation(id);
+  private async requireConversation(id: string) {
+    const conversation = await this.store.getConversation(id);
     if (!conversation) throw new Error("Conversation not found");
     return conversation;
   }

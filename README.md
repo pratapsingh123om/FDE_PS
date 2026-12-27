@@ -89,4 +89,4 @@ See [discovery](docs/discovery.md), [architecture](docs/architecture.md), the [o
 
 ## Hosting the demo
 
-The included Vite build produces the browser UI. The Express API runs separately on loopback with local JSON storage. A Vercel import needs a reachable API, persistent storage and a way to run reminder and polling jobs. See the [deployment checks](docs/demo-test-report.md#5-deployment-checks) before sharing the demo.
+Import the repository with the Vite preset and connect a PostgreSQL database. The [Vercel setup guide](docs/vercel.md) covers the required secrets, automatic table creation, test hooks, and hosted checks. The local `npm start` path still supports the JSON store.
