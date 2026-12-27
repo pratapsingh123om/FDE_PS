@@ -1,0 +1,195 @@
+import { randomUUID, createHash, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { z } from "zod";
+import { ConversationEngine, type BrandPolicies } from "./agent/engine.js";
+import { config } from "./config.js";
+import type { Conversation } from "./domain.js";
+import { safeLog } from "./privacy.js";
+import { SecretStore } from "./secrets.js";
+import { Store } from "./store.js";
+import { TmsClient, TmsError } from "./tms/client.js";
+
+export async function createApplication() {
+  const store = new Store(config.runtimePath, config.seedPath);
+  const secrets = new SecretStore(config.secretsPath);
+  await Promise.all([store.init(), secrets.init()]);
+  await secrets.ensureSandboxKey(config.tmsBaseUrl, config.tmsApiKey, config.autoCreateSandbox).catch((error) => {
+    safeLog("warn", "Local sandbox bootstrap skipped", { error: String(error) });
+    return "";
+  });
+  const defaultKey = () => secrets.getTmsKey(config.tmsApiKey);
+  const brandPolicies = JSON.parse(readFileSync(config.brandConfigPath, "utf8")) as BrandPolicies;
+  const engine = new ConversationEngine(
+    store,
+    (key) => new TmsClient(config.tmsBaseUrl, key),
+    defaultKey,
+    config.reminderAfterMs,
+    config.handoffAfterMs,
+    brandPolicies,
+  );
+
+  let inFlight: Promise<number> | undefined;
+  const syncTms = () => {
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      const key = defaultKey();
+      if (!key) throw new TmsError("TMS is not configured", 503);
+      const events = await new TmsClient(config.tmsBaseUrl, key).listNdrs();
+      await store.addNdrs(events);
+      if (config.autoStartNdr) {
+        for (const event of events) {
+          if (Date.now() - Date.parse(event.attempted_at) <= 30 * 60_000) await engine.startFromNdr(event, key);
+        }
+      }
+      return events.length;
+    })().finally(() => { inFlight = undefined; });
+    return inFlight;
+  };
+  void engine.recover().catch(() => safeLog("error", "Recovery needs review"));
+  if (config.autoSyncTms && defaultKey()) {
+    const poll = () => syncTms().catch(() => safeLog("warn", "TMS poll failed"));
+    void poll();
+    setInterval(poll, config.tmsPollIntervalMs).unref();
+  }
+
+  const app = express();
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "64kb" }));
+  app.use("/api", (request, response, next) => {
+    response.setHeader("Cache-Control", "no-store");
+    if (request.get("sec-fetch-site") === "cross-site") return response.sendStatus(403);
+    if (request.method === "POST" && !request.is("application/json") && !request.path.endsWith("/sync")) return response.sendStatus(400);
+    next();
+  });
+  app.use("/api/ops", (request, response, next) => {
+    if (!config.opsToken) return next();
+    const auth = request.get("authorization") ?? "";
+    const credentials = auth.startsWith("Basic ") ? Buffer.from(auth.slice(6), "base64").toString() : "";
+    const digest = (s: string) => createHash("sha256").update(s).digest();
+    if (timingSafeEqual(digest(credentials), digest("ops:" + config.opsToken))) return next();
+    response.setHeader("WWW-Authenticate", 'Basic realm="Relay ops"');
+    response.sendStatus(401);
+  });
+  app.use((request, response, next) => {
+    const requestId = randomUUID();
+    response.setHeader("x-request-id", requestId);
+    const started = Date.now();
+    response.on("finish", () => safeLog("info", "HTTP request", {
+      requestId, method: request.method, path: request.route?.path ?? "unknown", status: response.statusCode, durationMs: Date.now() - started,
+    }));
+    next();
+  });
+
+  app.get("/api/health", (_request, response) => response.json({ ok: true, tmsConfigured: Boolean(defaultKey()), evalHooksEnabled: config.evalHooksEnabled }));
+  app.get("/api/ops/brand-config", (_request, response) => response.json(brandPolicies));
+
+  app.get("/api/ops/overview", (_request, response) => {
+    const conversations = store.listConversations();
+    response.json({ metrics: metrics(conversations), conversations, ndrs: store.listNdrs() });
+  });
+  app.get("/api/ops/conversations/:id", (request, response) => {
+    const conversation = store.getConversation(String(request.params.id));
+    if (!conversation) return response.status(404).json({ error: "Conversation not found" });
+    response.json(conversation);
+  });
+  app.post("/api/ops/conversations", asyncRoute(async (request, response) => {
+    const body = z.object({ awb: z.string().trim().min(3).max(80) }).parse(request.body);
+    const result = await engine.start(body.awb);
+    response.status(201).json(result.conversation);
+  }));
+  app.post("/api/ops/conversations/:id/takeover", asyncRoute(async (request, response) => {
+    const body = z.object({ enabled: z.boolean() }).parse(request.body);
+    response.json(await engine.setTakeover(String(request.params.id), body.enabled));
+  }));
+  app.post("/api/ops/conversations/:id/messages", asyncRoute(async (request, response) => {
+    const body = z.object({ text: z.string().trim().min(1).max(2000) }).parse(request.body);
+    response.json(await engine.humanMessage(String(request.params.id), body.text));
+  }));
+  app.post("/api/ops/sync", asyncRoute(async (_request, response) => {
+    const key = defaultKey();
+    if (!key) return response.status(503).json({ error: "TMS is not configured" });
+    response.json({ synced: await syncTms() });
+  }));
+  app.get("/api/ops/events", (request, response) => {
+    response.writeHead(200, {
+      "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive",
+    });
+    const send = (payload: unknown) => response.write(`data: ${JSON.stringify(payload)}\n\n`);
+    send({ event: "connected", at: new Date().toISOString() });
+    store.on("change", send);
+    const heartbeat = setInterval(() => response.write(": heartbeat\n\n"), 20_000);
+    request.on("close", () => { clearInterval(heartbeat); store.off("change", send); });
+  });
+
+  app.get("/api/chat/:id", (request, response) => {
+    const c = store.getConversation(String(request.params.id));
+    if (!c) return response.status(404).json({ error: "Conversation not found" });
+    response.json({ brand: c.brand, status: c.status, messages: c.messages });
+  });
+  app.post("/api/chat/:id/messages", asyncRoute(async (request, response) => {
+    const body = z.object({ text: z.string().trim().min(1).max(2000) }).parse(request.body);
+    const replies = await engine.receiveCustomerMessage(String(request.params.id), body.text);
+    response.json({ messages: replies.map(({ text }) => ({ text })) });
+  }));
+
+  app.post("/api/eval/conversations", asyncRoute(async (request, response) => {
+    if (!config.evalHooksEnabled) return response.status(404).json({ error: "Not found" });
+    const body = z.object({ awb: z.string().trim().min(3).max(80), tms_api_key: z.string().trim().min(3).max(512) }).parse(request.body);
+    const { conversation, replies } = await engine.start(body.awb, body.tms_api_key);
+    response.status(201).json({ conversation_id: conversation.id, messages: replies.map(({ text }) => ({ text })) });
+  }));
+  app.post("/api/eval/conversations/:id/messages", asyncRoute(async (request, response) => {
+    if (!config.evalHooksEnabled) return response.status(404).json({ error: "Not found" });
+    const body = z.object({ text: z.string().trim().min(1).max(2000) }).parse(request.body);
+    const replies = await engine.receiveCustomerMessage(String(request.params.id), body.text);
+    response.json({ messages: replies.map(({ text }) => ({ text })) });
+  }));
+
+  app.use("/api", (_request, response) => response.status(404).json({ error: "Not found" }));
+  if (existsSync(config.webDistPath)) {
+    app.use(express.static(config.webDistPath));
+    app.get("/{*splat}", (_request, response) => response.sendFile(path.join(config.webDistPath, "index.html")));
+  }
+
+  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+    const http = (error as {status?: number}).status;
+    const status = error instanceof z.ZodError ? 400 : error instanceof TmsError ?
+      ([401,403,404,409,503].includes(error.status ?? 0) ? error.status! : 502) :
+      error instanceof Error && error.message === "Conversation not found" ? 404 :
+      http && http >= 400 && http < 500 ? http : 500;
+    safeLog(status >= 500 ? "error" : "warn", "Request failed", { status });
+    const message = status === 404 ? "Not found" : status === 401 || status === 403 ? "Unauthorized" :
+      status === 409 ? "Action unavailable for this conversation" : status < 500 ? "Invalid request" : "The request could not be completed safely";
+    response.status(status).json({ error: message });
+  });
+
+  const reminderTimer = setInterval(() => engine.processReminders().catch(() => safeLog("error", "Reminder worker failed")), 5_000);
+  reminderTimer.unref();
+  return { app, store, engine, syncTms };
+}
+
+function asyncRoute(handler: (request: Request, response: Response, next: NextFunction) => Promise<unknown>) {
+  return (request: Request, response: Response, next: NextFunction) => void handler(request, response, next).catch(next);
+}
+
+function metrics(conversations: Conversation[]) {
+  const contacted = conversations.filter(c => c.messages.some(m => m.role === "agent")).length;
+  const resolved = conversations.filter((c) => c.status === "resolved").length;
+  const rescued = conversations.filter((c) => ["reattempt", "address", "prepaid"].includes(c.outcome?.action ?? "")).length;
+  const durations = conversations
+    .filter((c) => c.resolvedAt)
+    .map((c) => new Date(c.resolvedAt!).getTime() - new Date(c.createdAt).getTime())
+    .sort((a, b) => a - b);
+  const middle = Math.floor(durations.length / 2);
+  const medianMs = durations.length ? (durations[middle] + durations[Math.floor((durations.length - 1) / 2)]) / 2 : 0;
+  const estimatedCost = contacted * 0.12;
+  return {
+    contacted, resolved, rescued,
+    rescuedPercent: contacted ? Math.round((rescued / contacted) * 1000) / 10 : 0,
+    medianResolveMinutes: Math.round((medianMs / 60_000) * 10) / 10,
+    estimatedCostPerRescue: rescued ? Math.round((estimatedCost / rescued) * 100) / 100 : 0,
+    awaitingOps: conversations.filter((c) => c.status === "handoff").length,
+  };
+}

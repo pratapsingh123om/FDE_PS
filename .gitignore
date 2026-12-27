@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.local
+data/
+*.zip
+ndr_events.jsonl
+sample_conversations.jsonl
+client_brief.md
+kickoff_transcript.md
+my-cases.jsonl
+.env.*
+!.env.example
+coverage/
+*.log

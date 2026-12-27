@@ -1,0 +1,92 @@
+# Relay — Dellivery NDR rescue
+
+Relay is a local-first pilot that contacts customers after failed COD deliveries, resolves the issue in English, Hindi, Hinglish, or Tamil, writes the confirmed outcome to the Dellivery TMS, and gives the NDR desk a live takeover console.
+
+The agent is intentionally deterministic for this bounded workflow. Customer PII never enters a third-party model prompt, outcomes are confirmed before mutation, and write-backs are idempotent even when the TMS loses a successful response.
+
+## What is included
+
+- Exact automated-test hooks at `POST /api/eval/conversations` and `POST /api/eval/conversations/:id/messages` (controlled by `EVAL_HOOKS_ENABLED`).
+- A TMS client with rolling 30 RPM control, exponential backoff and jitter, `Retry-After`, full pagination, stable idempotency keys, and read-after-failure reconciliation.
+- Failure-specific conversations for unreachable, bad address, future delivery, refusal/not ordered, and COD not ready.
+- Hindi, Hinglish, Tamil, and English responses; pincode format and live serviceability checks.
+- One reminder, then ops handoff. STOP writes an opt-out and suppresses every later automated reply.
+- Full per-shipment event timeline and live ops console with filters, metrics, chat history, human takeover, and human replies.
+- PII-safe structured logs; discount/refund promises are blocked.
+- A 300-conversation evaluation harness and configurable brand policies.
+
+## Run locally
+
+Use Node.js 24 and npm.
+
+```powershell
+npm install
+Copy-Item .env.example .env
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). On first boot, `AUTO_CREATE_SANDBOX=true` provisions a TMS sandbox tenant and stores its key in the ignored `data/runtime-secrets.json`. Use **Sync TMS** to import the open feed. Allow about two minutes for 2,000 shipments. Open a sandbox shipment, start the conversation and select **Customer chat**. Treat the link as private. Sample rows are read-only.
+
+Set `AUTO_SYNC_TMS=true` and `AUTO_START_NDR=true` to open web chats for NDRs from the last 30 minutes. The local operator shares the link. Set `OPS_TOKEN` to require HTTP Basic authentication with username `ops` and the configured token as password. Use a single server process with persistent storage.
+
+For a production-style local build:
+
+```powershell
+npm run build
+npm start
+```
+
+The built console is served by the API at [http://127.0.0.1:8787](http://127.0.0.1:8787).
+
+## Verify
+
+The starter replay and unit tests run from a clean checkout. For the 300-case evaluator, extract `sample_conversations.jsonl` from the Dellivery pilot pack into the project root. The optional `ndr_events.jsonl` supplies read-only sample rows. Both files stay local.
+
+```powershell
+npm test
+npm run eval
+npm run smoke:tms
+npm run smoke:flow -- <AWB>
+```
+
+See the [release checklist](docs/release-check.md) for the latest evidence. Run `node --import tsx scripts/replay-cases.ts` for the 17 multi-turn checks. The first-turn evaluator checks intent and selected fields. To create fresh sandbox shipments and verify the live write-backs, run `node --import tsx scripts/check-pilot.ts`.
+
+## Evaluation hooks
+
+Start a conversation:
+
+```http
+POST /api/eval/conversations
+Content-Type: application/json
+
+{"awb":"DLV...","tms_api_key":"..."}
+```
+
+Response:
+
+```json
+{"conversation_id":"...","messages":[{"text":"..."}]}
+```
+
+Deliver a customer turn (the response waits for any required TMS action):
+
+```http
+POST /api/eval/conversations/{id}/messages
+Content-Type: application/json
+
+{"text":"kal subah aa jao"}
+```
+
+Set `EVAL_HOOKS_ENABLED=false` outside evaluation. The supplied TMS key is held only in an in-memory vault for the conversation and is never persisted or logged.
+
+## Key product choices
+
+- A bounded state machine is safer than free-form generation for operational mutations. It still performs multilingual intent/entity extraction, but only allowed actions can reach the TMS.
+- Every mutating outcome requires explicit confirmation. STOP is the sole immediate safety mutation.
+- Local JSON persistence makes the pilot easy to run. A production rollout should replace it with Postgres, use Redis for the distributed rate limiter/reminder queue, encrypt secrets in a managed vault, and send the channel messages through WhatsApp/Twilio.
+
+See [discovery](docs/discovery.md), [architecture](docs/architecture.md), the [operator runbook](docs/runbook.md) and the [demo test report](docs/demo-test-report.md).
+
+## Hosting the demo
+
+The included Vite build produces the browser UI. The Express API runs separately on loopback with local JSON storage. A Vercel import needs a reachable API, persistent storage and a way to run reminder and polling jobs. See the [deployment checks](docs/demo-test-report.md#5-deployment-checks) before sharing the demo.
