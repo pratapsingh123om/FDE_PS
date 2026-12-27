@@ -37,7 +37,7 @@ it.skipIf(!databaseUrl)("Postgres persists the eval key, timeline and booking ac
     await admin.query("CREATE SCHEMA " + schema);
     const start = async (useHandler = false) => {
       const application = useHandler ? undefined : await createApplication();
-      const server = createServer(application?.app ?? (await import("../api/index.js")).default);
+      const server = createServer(application?.app ?? (await import("../server/handler.js")).default);
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       const address = server.address();

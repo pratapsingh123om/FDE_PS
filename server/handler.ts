@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createApplication } from "../server/app.js";
-import { config } from "../server/config.js";
+import { createApplication } from "./app.js";
+import { config } from "./config.js";
 
 let application: ReturnType<typeof createApplication> | undefined;
 

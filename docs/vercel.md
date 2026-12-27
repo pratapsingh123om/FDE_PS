@@ -4,7 +4,7 @@ The repository includes the Vite frontend, one Node.js function for the Express 
 
 ## Import and connect
 
-1. Import [FDE_PS](https://github.com/pratapsingh123om/FDE_PS) from GitHub in Vercel. Choose the repository root, Vite and Node.js 24. The checked-in [Vercel configuration](../vercel.json) sets the build command, output directory, API routes and daily job.
+1. Import [FDE_PS](https://github.com/pratapsingh123om/FDE_PS) from GitHub in Vercel. Choose the repository root, Vite and Node.js 24. The [Vercel configuration](../vercel.json) runs `npm run build`, which builds the UI in `dist` and compiles the backend into `build/relay.mjs` for the JavaScript function at `api/index.js`. To update an existing deployment, select the latest commit on `main` under **Deployments → Create Deployment**. Redeploying an older deployment reuses its source revision.
 2. Attach a PostgreSQL database from the [Vercel Marketplace](https://vercel.com/docs/postgres), such as Neon. Connect it to the same project and environment as the demo. Use the pooled connection string as `DATABASE_URL` or `POSTGRES_URL`. The database role needs permission to create tables in its default schema. Use a dedicated database for the demo.
 3. Add the environment variables below to Production. If you connected storage after the first deployment, redeploy with the updated variables. Keep all secrets server-side and use separate databases for preview and production.
 
