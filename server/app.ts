@@ -5,7 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 import { ConversationEngine, type BrandPolicies } from "./agent/engine.js";
 import { config } from "./config.js";
-import type { Conversation } from "./domain.js";
+import { metrics } from "./metrics.js";
 import { safeLog } from "./privacy.js";
 import { SecretStore } from "./secrets.js";
 import { Store, type Repository } from "./store.js";
@@ -194,24 +194,4 @@ export async function createApplication() {
 
 function asyncRoute(handler: (request: Request, response: Response, next: NextFunction) => Promise<unknown>) {
   return (request: Request, response: Response, next: NextFunction) => void handler(request, response, next).catch(next);
-}
-
-function metrics(conversations: Conversation[]) {
-  const contacted = conversations.filter(c => c.messages.some(m => m.role === "agent")).length;
-  const resolved = conversations.filter((c) => c.status === "resolved").length;
-  const rescued = conversations.filter((c) => ["reattempt", "address", "prepaid"].includes(c.outcome?.action ?? "")).length;
-  const durations = conversations
-    .filter((c) => c.resolvedAt)
-    .map((c) => new Date(c.resolvedAt!).getTime() - new Date(c.createdAt).getTime())
-    .sort((a, b) => a - b);
-  const middle = Math.floor(durations.length / 2);
-  const medianMs = durations.length ? (durations[middle] + durations[Math.floor((durations.length - 1) / 2)]) / 2 : 0;
-  const estimatedCost = contacted * 0.12;
-  return {
-    contacted, resolved, rescued,
-    rescuedPercent: contacted ? Math.round((rescued / contacted) * 1000) / 10 : 0,
-    medianResolveMinutes: Math.round((medianMs / 60_000) * 10) / 10,
-    estimatedCostPerRescue: rescued ? Math.round((estimatedCost / rescued) * 100) / 100 : 0,
-    awaitingOps: conversations.filter((c) => c.status === "handoff").length,
-  };
 }

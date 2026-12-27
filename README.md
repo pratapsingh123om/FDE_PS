@@ -36,7 +36,7 @@ npm run build
 npm start
 ```
 
-The built console is served by the API at [http://127.0.0.1:8787](http://127.0.0.1:8787).
+The built app serves the [public demo](http://127.0.0.1:8787) and the [sandbox ops desk](http://127.0.0.1:8787/ops). The demo uses fictional shipments and runs the conversation engine in the browser. Its changes reset on reload.
 
 ## Verify
 

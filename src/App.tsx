@@ -11,7 +11,7 @@ import IndianRupee from "lucide-react/dist/esm/icons/indian-rupee.mjs";
 import Languages from "lucide-react/dist/esm/icons/languages.mjs";
 import MapPin from "lucide-react/dist/esm/icons/map-pin.mjs";
 import MessageCircle from "lucide-react/dist/esm/icons/message-circle.mjs";
-import MoreHorizontal from "lucide-react/dist/esm/icons/ellipsis.mjs";
+import { DemoDesk, exampleReply } from "./demo";
 import PackageCheck from "lucide-react/dist/esm/icons/package-check.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import Search from "lucide-react/dist/esm/icons/search.mjs";
@@ -45,7 +45,7 @@ const initialOverview: Overview = {
   conversations: [], ndrs: [],
 };
 
-export function App() {
+export function App({ demo }: { demo?: DemoDesk }) {
   const [data, setData] = useState(initialOverview);
   const [selectedAwb, setSelectedAwb] = useState<string>();
   const [search, setSearch] = useState("");
@@ -58,6 +58,11 @@ export function App() {
 
   const sequence = useRef(0);
   const load = useCallback(async () => {
+    if (demo) {
+      setData(demo.overview());
+      setLoading(false);
+      return;
+    }
     const current = ++sequence.current;
     try {
       const response = await fetch("/api/ops/overview");
@@ -68,10 +73,11 @@ export function App() {
       setError("");
     } catch (loadError) { setError(String(loadError)); }
     finally { setLoading(false); }
-  }, []);
+  }, [demo]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (demo) return;
     if (import.meta.env.PROD) {
       const timer = setInterval(() => void load(), 5000);
       return () => clearInterval(timer);
@@ -80,7 +86,7 @@ export function App() {
     events.onmessage = () => void load();
     events.onerror = () => setError("Connection interrupted. Reconnecting…");
     return () => events.close();
-  }, [load]);
+  }, [load, demo]);
 
   const rows = useMemo<Row[]>(() => {
     const conversations = new Map(data.conversations.map((item) => [item.id, item]));
@@ -125,14 +131,15 @@ export function App() {
   return <div className="app-shell">
     <header className="topbar">
       <div className="brand-mark"><span className="brand-glyph"><Sparkles size={17} /></span><span>Relay</span></div>
-      <nav><button className="nav-item active"><Activity size={16} /> Resolution desk</button><button className="nav-item"><ShieldCheck size={16} /> Policy</button></nav>
-      <div className="top-actions"><span className="live"><i /> Live</span><button className="icon-button"><MoreHorizontal size={20} /></button><div className="avatar">FM</div></div>
+      <nav><span className="nav-item active"><Activity size={16} /> Resolution desk</span></nav>
+      <div className="top-actions"><span className="live"><i /> {demo ? "Public demo" : "Live"}</span></div>
     </header>
 
     <main className="workspace">
       <section className="page-heading">
-        <div><p className="eyebrow">LAST-MILE OPERATIONS</p><h1>NDR resolution desk</h1><p className="subhead">Every failed delivery, one clear next action.</p></div>
-        <button className="sync-button" onClick={sync} disabled={syncing}><RefreshCw size={16} className={syncing ? "spin" : ""} /> {syncing ? "Syncing all pages…" : "Sync TMS"}</button>
+        <div><p className="eyebrow">LAST-MILE OPERATIONS</p><h1>NDR resolution desk</h1><p className="subhead">{demo ? "Open a shipment to reply as the customer. This demo uses sample data and a simulated TMS." : "Every failed delivery, one clear next action."}</p></div>
+        {demo ? <button className="sync-button" aria-label="Reset demo" onClick={() => location.reload()}><RefreshCw size={16} /> Reset demo</button> :
+          <button className="sync-button" onClick={sync} disabled={syncing}><RefreshCw size={16} className={syncing ? "spin" : ""} /> {syncing ? "Syncing all pages…" : "Sync TMS"}</button>}
       </section>
 
       {error && <div className="error-banner"><ShieldCheck size={16} /> {error}</div>}
@@ -162,7 +169,7 @@ export function App() {
         </div>}
       </section>
     </main>
-    {selected && <ConversationDrawer key={selected.awb} row={selected} onClose={() => setSelectedAwb(undefined)} onRefresh={load} />}
+    {selected && <ConversationDrawer key={selected.awb} row={selected} demo={demo} onClose={() => setSelectedAwb(undefined)} onRefresh={load} />}
   </div>;
 }
 
@@ -195,16 +202,22 @@ function ShipmentRow({ row, onOpen }: { row: Row; onOpen: () => void }) {
   </tr>;
 }
 
-function ConversationDrawer({ row, onClose, onRefresh }: { row: Row; onClose: () => void; onRefresh: () => Promise<void> }) {
+function ConversationDrawer({ row, onClose, onRefresh, demo }: { row: Row; onClose: () => void; onRefresh: () => Promise<void>; demo?: DemoDesk }) {
   const conversation = row.conversation;
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [tab, setTab] = useState<"chat" | "timeline">("chat");
   const [localError, setLocalError] = useState("");
+  const [asCustomer, setAsCustomer] = useState(true);
 
   const start = async () => {
     setSending(true); setLocalError("");
     try {
+      if (demo) {
+        await demo.engine.start(row.awb);
+        await onRefresh();
+        return;
+      }
       const response = await fetch("/api/ops/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ awb: row.awb }) });
       if (!response.ok) throw new Error("This fixture AWB is not in the current sandbox. Sync TMS, then open a synced shipment.");
       await onRefresh();
@@ -212,17 +225,25 @@ function ConversationDrawer({ row, onClose, onRefresh }: { row: Row; onClose: ()
     finally { setSending(false); }
   };
   const busy = useRef(false);
-  const submit = async (path: string, body: object) => {
+  const submit = async (path: "takeover" | "messages" | "customer", body: object) => {
     if (!conversation || busy.current) return;
     busy.current = true;
     setSending(true);
     setLocalError("");
     try {
-      const response = await fetch(`/api/ops/conversations/${conversation.id}/${path}`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-      });
-      if (!response.ok) throw new Error("Action rejected");
-      if (path === "messages") setDraft("");
+      if (demo) {
+        if (path === "takeover") {
+          await demo.engine.setTakeover(conversation.id, !conversation.humanTakeover);
+          setAsCustomer(!conversation.humanTakeover);
+        } else if (path === "customer") await demo.engine.receiveCustomerMessage(conversation.id, draft);
+        else await demo.engine.humanMessage(conversation.id, draft);
+      } else {
+        const response = await fetch(`/api/ops/conversations/${conversation.id}/${path}`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error("Action rejected");
+      }
+      setDraft("");
       await onRefresh();
     } catch {
       setLocalError("Could not confirm the action. Check the conversation before trying again.");
@@ -232,7 +253,8 @@ function ConversationDrawer({ row, onClose, onRefresh }: { row: Row; onClose: ()
     }
   };
   const takeover = () => submit("takeover", { enabled: !conversation?.humanTakeover });
-  const send = () => draft.trim() && submit("messages", { text: draft });
+  const customerMode = Boolean(demo && asCustomer);
+  const send = () => draft.trim() && submit(customerMode ? "customer" : "messages", { text: draft });
   const sample = row.awb.startsWith("DLVSAMPLE");
   const terminal = ["resolved", "closed", "opted_out"].includes(row.status);
   const end = useRef<HTMLDivElement>(null);
@@ -265,14 +287,19 @@ function ConversationDrawer({ row, onClose, onRefresh }: { row: Row; onClose: ()
       </div> : <>
         <div className="drawer-controls">
           <div className="tabs"><button className={tab === "chat" ? "active" : ""} onClick={() => setTab("chat")}>Conversation</button><button className={tab === "timeline" ? "active" : ""} onClick={() => setTab("timeline")}>Timeline <span>{conversation.timeline.length}</span></button></div>
-          <a className="chat-link" href={"/chat#" + conversation.id} target="_blank" rel="noreferrer">Customer chat</a>
+          {demo ? <span className="chat-link">Simulated TMS</span> : <a className="chat-link" href={"/chat#" + conversation.id} target="_blank" rel="noreferrer">Customer chat</a>}
           {!terminal && <button className={clsx("takeover", conversation.humanTakeover && "engaged")} onClick={takeover} disabled={sending}><Headphones size={15} /> {conversation.humanTakeover ? "Release" : "Take over"}</button>}
         </div>
         {localError && <div role="alert" className="inline-error">{localError}</div>}
         {tab === "chat" ? <div className="chat-panel">
           <div className="messages">{conversation.messages.map((message) => <MessageBubble message={message} key={message.id} />)}<div ref={end} /></div>
-          {conversation.humanTakeover && !["resolved", "closed", "opted_out"].includes(conversation.status) && <div className="composer"><textarea value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} maxLength={2000} placeholder="Reply as ops specialist…" /><button aria-label="Send reply" onClick={send} disabled={sending || !draft.trim()}><Send size={17} /></button></div>}
-          {!conversation.humanTakeover && conversation.status === "active" && <div className="automation-note"><Sparkles size={14} /> Agent is handling this conversation</div>}
+          {demo && !terminal && <div className="demo-tools">
+            <strong>{customerMode ? "Customer reply" : "Ops reply"}</strong>
+            {conversation.humanTakeover && <button disabled={sending} onClick={() => { setAsCustomer(!asCustomer); setDraft(""); }}>{customerMode ? "Switch to ops" : "Switch to customer"}</button>}
+            {customerMode && !conversation.humanTakeover && <button disabled={sending} onClick={() => setDraft(exampleReply(conversation))}>Use example</button>}
+          </div>}
+          {!terminal && (conversation.humanTakeover || customerMode) && <div className="composer"><textarea aria-label={customerMode ? "Customer message" : "Ops message"} value={draft} disabled={sending} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} maxLength={2000} placeholder={customerMode ? "Reply as the customer…" : "Reply as ops specialist…"} /><button aria-label="Send reply" onClick={send} disabled={sending || !draft.trim()}><Send size={17} /></button></div>}
+          {!demo && !conversation.humanTakeover && conversation.status === "active" && <div className="automation-note"><Sparkles size={14} /> Agent is handling this conversation</div>}
           {conversation.outcome && <div className="outcome-card"><Check size={17} /><div><strong>Outcome recorded</strong><span>{conversation.outcome.summary}</span></div></div>}
         </div> : <TimelineView events={conversation.timeline} />}
       </>}

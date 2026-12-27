@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { NdrEvent } from "../domain.js";
 import { safeLog } from "../privacy.js";
+import { TmsError } from "./error.js";
+export { TmsError };
 
 const RETRYABLE = new Set([408, 425, 429, 500, 502, 503, 504]);
 
@@ -39,10 +41,6 @@ const limiterFor = (key: string) => {
   if (!limiters.has(fingerprint)) limiters.set(fingerprint, new RollingRateLimiter());
   return limiters.get(fingerprint)!;
 };
-
-export class TmsError extends Error {
-  constructor(message: string, readonly status?: number, readonly body?: unknown) { super(message); }
-}
 
 export class TmsClient {
   private readonly limiter: RollingRateLimiter;

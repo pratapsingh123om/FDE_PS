@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { DemoDesk } from "../src/demo";
 
 const now = new Date().toISOString();
 const conversation = {
@@ -87,4 +88,47 @@ it("UI-12 and UI-13 preserve the draft on a failed double-click send", async () 
   expect(fetcher.mock.calls.filter(call => call[0].endsWith("/messages"))).toHaveLength(1);
   expect(input.value).toBe("Hello");
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Could not confirm");
+});
+
+it("public visitors can confirm a booking and see the timeline without an ops request", async () => {
+  const demo = new DemoDesk();
+  await demo.init();
+  const receive = vi.spyOn(demo.engine, "receiveCustomerMessage");
+  fetcher.mockClear();
+  await act(async () => root.render(<App demo={demo} />));
+  expect(document.querySelectorAll("tbody tr")).toHaveLength(10);
+  openRow("DEMO-1001");
+  const send = document.querySelector<HTMLButtonElement>('[aria-label="Send reply"]')!;
+  act(() => button("Use example").click());
+  await act(async () => { send.click(); await receive.mock.results[0].value; });
+  expect(document.querySelector(".drawer")?.textContent).toContain("Awaiting Confirmation");
+  act(() => button("Use example").click());
+  await act(async () => { send.click(); await receive.mock.results[1].value; });
+  act(() => button("Timeline").click());
+  expect(document.querySelector(".timeline")?.textContent).toContain("TMS updated");
+  expect(demo.overview().metrics.rescued).toBe(1);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("public takeover allows both sides of the chat and stays isolated from other visitors", async () => {
+  const demo = new DemoDesk();
+  await demo.init();
+  const takeover = vi.spyOn(demo.engine, "setTakeover");
+  const human = vi.spyOn(demo.engine, "humanMessage");
+  const receive = vi.spyOn(demo.engine, "receiveCustomerMessage");
+  fetcher.mockClear();
+  await act(async () => root.render(<App demo={demo} />));
+  openRow("DEMO-1001");
+  await act(async () => { button("Take over").click(); await takeover.mock.results[0].value; });
+  const send = document.querySelector<HTMLButtonElement>('[aria-label="Send reply"]')!;
+  act(() => type(document.querySelector("textarea")!, "How can I help?"));
+  await act(async () => { send.click(); await human.mock.results[0].value; });
+  act(() => button("Switch to customer").click());
+  act(() => type(document.querySelector("textarea")!, "STOP"));
+  await act(async () => { send.click(); await receive.mock.results[0].value; });
+  expect(document.querySelector(".drawer")?.textContent).toContain("Opted Out");
+  const fresh = new DemoDesk();
+  await fresh.init();
+  expect(fresh.overview().conversations[0].status).toBe("active");
+  expect(fetcher).not.toHaveBeenCalled();
 });

@@ -4,6 +4,11 @@
   --ink: #18201b; --muted: #69726b; --line: #e4e5df; --paper: #fff; --green: #1d684c; --green-soft: #e6f2ec;
 }
 * { box-sizing: border-box; }
+.demo-tools { display:flex; align-items:center; gap:12px; padding:12px 18px 0; color:var(--green); font-size:13px; }
+.demo-tools button { margin-left:auto; background:#e6f2ec; border:1px solid #c2ddce; border-radius:8px; padding:7px 12px; color:var(--green); }
+.demo-tools + .composer textarea { font-size:14px; }
+.demo-tools + .composer { margin-top:8px; }
+.page-heading .subhead { line-height:1.45; }
 :focus-visible { outline: 3px solid #2984d1 !important; outline-offset: 2px; }
 .pager { display:flex; align-items:center; justify-content:center; gap:18px; font-size:13px; padding:14px; }
 .pager button { padding:7px 12px; border:1px solid var(--line); background:white; border-radius:8px; }

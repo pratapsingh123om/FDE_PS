@@ -1,13 +1,17 @@
-import { createHash, randomUUID } from "node:crypto";
 import type { Conversation, Language, Message, NdrEvent, PendingAction, TimelineEvent } from "../domain.js";
 import { maskPhone, safeLog } from "../privacy.js";
 import type { Repository } from "../store.js";
-import { TmsClient, TmsError } from "../tms/client.js";
+import type { TmsClient } from "../tms/client.js";
+import { TmsError } from "../tms/error.js";
 import { detectLanguage, noPattern, t, yesPattern } from "./language.js";
 
-type TmsFactory = (apiKey: string) => TmsClient;
+export type AgentTms = Pick<TmsClient, "getNdr" | "getShipment" | "checkPincode" | "write" | "matchesWrite">;
+type TmsFactory = (apiKey: string) => AgentTms;
 export type BrandPolicies = Record<string, { tone: string; languages: Language[]; allowed_actions: string[] }>;
-const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex");
+const fingerprint = async (value: string) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+};
 const now = () => new Date().toISOString();
 
 export class ConversationEngine {
@@ -46,8 +50,8 @@ export class ConversationEngine {
   }
 
   private async open(ndr: NdrEvent, key: string) {
-    const tenant = fingerprint(key);
-    const contactHash = fingerprint(tenant + ":" + ndr.customer.phone.replace(/\D/g, ""));
+    const tenant = await fingerprint(key);
+    const contactHash = await fingerprint(tenant + ":" + ndr.customer.phone.replace(/\D/g, ""));
     const conversations = await this.store.listConversations();
     const existing = conversations.find(c => c.awb === ndr.awb && c.ndrId === ndr.ndr_id);
     if (existing) {
@@ -60,7 +64,7 @@ export class ConversationEngine {
     const language = this.policyFor(ndr.brand).languages.includes(detectedLanguage) ? detectedLanguage : "en";
     const createdAt = now();
     const conversation: Conversation = {
-      id: randomUUID(), tenant, contactHash, attemptedAt: ndr.attempted_at, awb: ndr.awb, ndrId: ndr.ndr_id, brand: ndr.brand,
+      id: crypto.randomUUID(), tenant, contactHash, attemptedAt: ndr.attempted_at, awb: ndr.awb, ndrId: ndr.ndr_id, brand: ndr.brand,
       reasonCode: ndr.reason_code, language, status: "active",
       customer: { name: ndr.customer.name, phoneMasked: maskPhone(ndr.customer.phone) },
       address: ndr.address, paymentMode: ndr.payment_mode, codAmount: ndr.cod_amount,
@@ -284,7 +288,7 @@ export class ConversationEngine {
 
   private async executePending(conversation: Conversation, recovery = false): Promise<Message[]> {
     const pending = conversation.pendingAction!;
-    const idempotencyKey = fingerprint(conversation.ndrId + ":" + pending.type + ":" + JSON.stringify(pending));
+    const idempotencyKey = await fingerprint(conversation.ndrId + ":" + pending.type + ":" + JSON.stringify(pending));
     if (!recovery) {
       conversation.writing = true;
       this.addTimeline(conversation, "outcome.confirmed", "Customer confirmed", summarizeAction(pending));
@@ -371,7 +375,7 @@ export class ConversationEngine {
   private async writeOptOut(conversation: Conversation) {
     try {
       const tms = await this.getTms(conversation);
-      await tms.write(conversation.awb, "opt-out", {}, fingerprint(conversation.awb + ":opt-out"));
+      await tms.write(conversation.awb, "opt-out", {}, await fingerprint(conversation.awb + ":opt-out"));
       conversation.writing = false;
       this.addTimeline(conversation, "tms.opt_out", "TMS opt-out recorded");
     } catch {
@@ -411,7 +415,7 @@ export class ConversationEngine {
 
   private async getTms(conversation: Conversation) {
     const key = this.keyVault.get(conversation.id) || await this.store.readKey?.(conversation.id) || this.defaultKey();
-    if (!key || (conversation.tenant && conversation.tenant !== fingerprint(key))) throw new Error("TMS key is unavailable for this conversation");
+    if (!key || (conversation.tenant && conversation.tenant !== await fingerprint(key))) throw new Error("TMS key is unavailable for this conversation");
     return this.tmsFactory(key);
   }
 
@@ -439,10 +443,10 @@ export class ConversationEngine {
     return conversation;
   }
 
-  private message(role: Message["role"], text: string): Message { return { id: randomUUID(), role, text, at: now() }; }
+  private message(role: Message["role"], text: string): Message { return { id: crypto.randomUUID(), role, text, at: now() }; }
   private agentMessage(conversation: Conversation, text: string) { const message = this.message("agent", text); conversation.messages.push(message); return message; }
   private addTimeline(conversation: Conversation, type: string, label: string, detail?: string) {
-    const event: TimelineEvent = { id: randomUUID(), type, label, detail, at: now() };
+    const event: TimelineEvent = { id: crypto.randomUUID(), type, label, detail, at: now() };
     conversation.timeline.push(event);
   }
 }
