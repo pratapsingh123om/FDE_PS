@@ -28,7 +28,7 @@ beforeAll(async () => {
     runtimePath: join(dir, "runtime.json"), secretsPath: join(dir, "secrets.json"),
     seedPath: join(dir, "empty"), tmsApiKey: key, opsToken: "local-test", evalHooksEnabled: true,
     autoCreateSandbox: false, autoSyncTms: false, autoStartNdr: true,
-    openAiKey: "test-key", demoAiEnabled: true, agentMode: "deterministic",
+    openRouterKey: "test-key", demoAiEnabled: true, agentMode: "deterministic",
   });
   vi.spyOn(TmsClient.prototype, "getNdr").mockImplementation(async function (this: TmsClient, awb) {
     if (awb === "BADKEY") throw new TmsError("Invalid key", 401);
@@ -68,7 +68,7 @@ it("allows only bounded anonymous demo classifications and keeps the provider ke
     usage: { prompt_tokens: 20, completion_tokens: 5 },
   }));
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
-    if (String(url).startsWith("https://api.openai.com/")) return new Response(await provider(options));
+    if (String(url).startsWith("https://openrouter.ai/")) return new Response(await provider(options));
     return original(url, options);
   });
   try {

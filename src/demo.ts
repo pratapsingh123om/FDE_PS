@@ -12,7 +12,7 @@ const demoIntent: IntentAssistant = async text => {
   try {
     const response = await fetch("/api/demo/intent", {
       method: "POST", credentials: "omit", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ signals }), signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({ signals }), signal: AbortSignal.timeout(15000),
     });
     if (response.ok) return { ...decision.parse(await response.json()), ...usage };
   } catch { /* The local engine will ask for clarification. */ }

@@ -7,15 +7,16 @@ const completion = z.object({
   usage: z.object({ prompt_tokens: z.number().int().nonnegative(), completion_tokens: z.number().int().nonnegative() }),
 });
 
-export function createIntentAssistant(apiKey: string, model: string) {
+export function createIntentAssistant(apiKey: string) {
   const classify = async (signals: string[]) => {
     const result: AssistantResult = { intent: "unavailable", inputTokens: 0, outputTokens: 0 };
     try {
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
         headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model, store: false, max_completion_tokens: 512,
+          model: "openrouter/free", max_tokens: 512, reasoning: { enabled: false },
+          provider: { require_parameters: true, max_price: { prompt: 0, completion: 0 } },
           messages: [
             { role: "system", content: "Classify a failed delivery customer's ordered semantic labels. Choose prepaid for a clear request to pay digitally, rto for an explicit request to send the parcel back, schedule for a retry, address for a location change, or human for an operator request. Respect negation. If the customer merely mentions a topic, expresses conflicting requests, or intent is uncertain, choose unclear." },
             { role: "user", content: JSON.stringify(signals) },

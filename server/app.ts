@@ -15,8 +15,7 @@ import { PostgresStore } from "./postgres.js";
 import { TmsClient, TmsError } from "./tms/client.js";
 
 export async function createApplication() {
-  const provider = config.openAiKey
-    ? createIntentAssistant(config.openAiKey, config.openAiModel) : undefined;
+  const provider = config.openRouterKey ? createIntentAssistant(config.openRouterKey) : undefined;
   const assistant = config.agentMode === "hybrid" ? provider : undefined;
   const demoAssistant = config.demoAiEnabled ? provider : undefined;
   const database = config.databaseUrl ? new PostgresStore(config.databaseUrl, config.relaySecret) : undefined;
@@ -114,7 +113,7 @@ export async function createApplication() {
   app.post("/api/demo/intent", asyncRoute(async (request, response) => {
     const { signals } = z.object({ signals: signalList }).strict().parse(request.body);
     if (!demoAssistant) return response.sendStatus(503);
-    if (await reserveDemo("demo:minute", 20, 60_000) || await reserveDemo("demo:day", 300, 86_400_000)) {
+    if (await reserveDemo("demo:minute", 20, 60_000) || await reserveDemo("demo:day", 50, 86_400_000)) {
       return response.sendStatus(429);
     }
     const result = await demoAssistant.classify(signals);

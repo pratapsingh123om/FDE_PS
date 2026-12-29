@@ -19,9 +19,8 @@ The repository includes the Vite frontend, one Node.js function for the Express 
 | `AUTO_SYNC_TMS` | Optional. Set to `true` to import the feed on scheduled runs. |
 | `AUTO_START_NDR` | Optional. Set to `true` to start chats for recent NDRs during sync. Operators share the customer links. |
 | `AGENT_MODE` | Defaults to `deterministic`. Set to `hybrid` to enable server-side intent assistance. |
-| `OPENAI_API_KEY` | Server-only secret for the public demo and hybrid assistant. |
+| `OPENROUTER_API_KEY` | Server-only secret for the public demo and hybrid assistant. The server uses `openrouter/free` with zero input and output price limits. |
 | `DEMO_AI_ENABLED` | Defaults to `true` when a key is present. Set to `false` to disable public model calls independently of the private desk. |
-| `OPENAI_MODEL` | Chat Completions model available to your OpenAI project that supports strict JSON schema. |
 | `AI_INPUT_INR_PER_MILLION`, `AI_OUTPUT_INR_PER_MILLION` | Optional INR per million input/output tokens. Set to your model’s rates to include reported usage in estimated cost per rescue. Both default to zero. |
 
 After setting the hybrid variables, redeploy and check that `/api/health` returns `agentMode: "hybrid"`. This reports configuration. Verify provider access separately by sending “Could I settle by card instead?” in a fresh private customer chat. Inspect **AI intent check** in the shipment timeline. An `unavailable` decision indicates a provider or response failure. A missing key or model leaves the deterministic engine active.
@@ -34,7 +33,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 ## Verify the hosted demo
 
-For an anonymous AI check, confirm `demoAiEnabled: true` at `/api/health`. Open `/demo`, select DEMO-1001, and send “Could I settle by card instead?” Check the timeline for **AI intent check** and a prepaid proposal. Confirm it to update the simulated shipment. The public endpoint accepts only approved semantic labels and has shared limits of 20 calls per minute and 300 per rolling day. The timeline shows `unavailable` when the provider fails or a limit is reached. Other delivery flows continue locally.
+For an anonymous AI check, confirm `demoAiEnabled: true` at `/api/health`. Open `/demo`, select DEMO-1001, and send “Could I settle by card instead?” Check the timeline for **AI intent check** and a prepaid proposal. Confirm it to update the simulated shipment. The public endpoint accepts only approved semantic labels and has shared limits of 20 calls per minute and 50 per rolling day. The timeline shows `unavailable` when the provider fails or a limit is reached. Other delivery flows continue locally.
 
 1. Open `/api/health` on the deployment. Expect `ok: true`, `storage: "postgres"`, `tmsConfigured: true` and `evalHooksEnabled: true` for the evaluation setup. A 503 indicates missing configuration or a database initialization problem.
 2. Open `/` in a private browser window and select **Open interactive demo** to reach `/demo` without credentials. Open `/ops` and sign in with username `ops` and the ops password. A request to `/api/ops/overview` without credentials should return 401. Check that the evaluator can reach the two POST routes without a Vercel login wall.

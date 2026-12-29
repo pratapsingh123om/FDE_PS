@@ -2,7 +2,7 @@
 
 Relay is a local-first pilot that contacts customers after failed COD deliveries, resolves the issue in English, Hindi, Hinglish, or Tamil, writes the confirmed outcome to the Dellivery TMS, and gives the NDR desk a live takeover console.
 
-Relay runs with a deterministic conversation engine by default. Its optional OpenAI assistant interprets eligible replies that the rules cannot resolve. The workflow owns confirmations, serviceability checks and idempotent TMS writes.
+Relay runs with a deterministic conversation engine by default. Its optional OpenRouter assistant interprets eligible replies that the rules cannot resolve. The workflow owns confirmations, serviceability checks and idempotent TMS writes.
 
 ## What is included
 
@@ -27,13 +27,13 @@ npm run dev
 
 ### Enable AI assistance
 
-Set `AGENT_MODE=hybrid`, `OPENAI_API_KEY` and `OPENAI_MODEL` in your private `.env`, then restart the API. Select a Chat Completions model with strict JSON schema support. The same three settings work on Vercel after a redeploy. Check the effective `agentMode` at `/api/health`.
+Set `AGENT_MODE=hybrid`, `OPENROUTER_API_KEY` in your private `.env`, then restart the API. The server uses only `openrouter/free` with zero input and output price limits. The same two settings work on Vercel after a redeploy. Check the effective `agentMode` at `/api/health`.
 
 In the anonymous demo, open DEMO-1001 and send “Could I settle by card instead?” The timeline records the model decision as **AI intent check**. Confirm the proposal to simulate a prepaid update. You can also try the same phrase in a fresh sandbox customer chat or evaluation conversation in hybrid mode.
 
-The public demo uses the server's `OPENAI_API_KEY` independently of `AGENT_MODE`. Set `DEMO_AI_ENABLED=false` to disable it. The browser sends only approved concept labels to `POST /api/demo/intent`. The endpoint returns an intent and limits the entire demo to 20 calls per minute and 300 per rolling day. Hosted instances share these limits through PostgreSQL. The demo retains its own simulated shipments and conversation history in memory.
+The public demo uses the server's `OPENROUTER_API_KEY` independently of `AGENT_MODE`. Set `DEMO_AI_ENABLED=false` to disable it. The browser sends only approved concept labels to `POST /api/demo/intent`. The endpoint returns an intent and limits the entire demo to 20 calls per minute and 50 per rolling day. Hosted instances share these limits through PostgreSQL. The demo retains its own simulated shipments and conversation history in memory.
 
-The server sends a sequence of approved delivery concepts. Unrecognised vocabulary, names outside the vocabulary, numbers, addresses and email syntax keep the turn local. The adapter never includes conversation history or shipment fields. It allows up to three provider calls per conversation, with a five-second deadline per call. Provider failures fall back to the usual clarification. The existing cost-per-rescue estimate includes reported token usage when you set model-specific INR rates in the environment.
+The server sends a sequence of approved delivery concepts. Unrecognised vocabulary, names outside the vocabulary, numbers, addresses and email syntax keep the turn local. The adapter never includes conversation history or shipment fields. It allows up to three provider calls per conversation, with a ten-second deadline per call. Provider failures fall back to the usual clarification. The existing cost-per-rescue estimate includes reported token usage when you set model-specific INR rates in the environment.
 
 Open [http://localhost:5173](http://localhost:5173). On first boot, `AUTO_CREATE_SANDBOX=true` provisions a TMS sandbox tenant and stores its key in the ignored `data/runtime-secrets.json`. Use **Sync TMS** to import the open feed. Allow about two minutes for 2,000 shipments. Open a sandbox shipment, start the conversation and select **Customer chat**. Treat the link as private. Sample rows are read-only.
 

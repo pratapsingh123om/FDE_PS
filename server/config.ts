@@ -6,8 +6,8 @@ const bool = (value: string | undefined, fallback: boolean) =>
 export const config = {
   hosted: process.env.VERCEL === "1",
   agentMode: process.env.AGENT_MODE ?? "deterministic",
-  openAiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
-  openAiModel: process.env.OPENAI_MODEL?.trim() || "gpt-5-mini",
+  openRouterKey: process.env.OPENROUTER_API_KEY?.trim()
+    || (process.env.OPENAI_API_KEY?.trim().startsWith("sk-or-") ? process.env.OPENAI_API_KEY.trim() : ""),
   demoAiEnabled: bool(process.env.DEMO_AI_ENABLED, true),
   aiInputRate: Number(process.env.AI_INPUT_INR_PER_MILLION ?? 0),
   aiOutputRate: Number(process.env.AI_OUTPUT_INR_PER_MILLION ?? 0),
