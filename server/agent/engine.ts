@@ -266,7 +266,9 @@ export class ConversationEngine {
           case "rto":
             return this.allowed(conversation, "rto") ? { pending: { type: "rto", reason: "Customer requested return to sender" } } : this.blockedByBrand(conversation);
           case "address":
-            return this.allowed(conversation, "address") ? { reply: t(lang, "need_address") } : this.blockedByBrand(conversation);
+            if (!this.allowed(conversation, "address")) return this.blockedByBrand(conversation);
+            conversation.draft = { addressRequested: true };
+            return { reply: t(lang, "need_address") };
           case "schedule":
             return this.allowed(conversation, "reattempt") ? { reply: t(lang, "need_schedule") } : this.blockedByBrand(conversation);
           case "human":
@@ -277,13 +279,13 @@ export class ConversationEngine {
         }
       }
     }
-    if (conversation.reasonCode !== "ADDRESS_ISSUE" && !isAddressIntent(text) && !conversation.draft?.line1 && !conversation.draft?.landmark && !/\d{5,7}/.test(text)) return {};
+    if (conversation.reasonCode !== "ADDRESS_ISSUE" && !isAddressIntent(text) && !conversation.draft?.addressRequested && !conversation.draft?.line1 && !conversation.draft?.landmark && !/\d{5,7}/.test(text)) return {};
     const parsed = parseAddress(text, conversation.address.city);
     const draft = conversation.draft ?? {};
     const line1 = /\d/.test(parsed.line1) && !/^(?:sector|lane|road|street|block)\s*\d/i.test(parsed.line1) ? parsed.line1 : draft.line1;
     const landmark = parsed.landmark || draft.landmark;
     const pincode = parsed.pincode || draft.pincode;
-    conversation.draft = { line1, landmark, pincode };
+    conversation.draft = { addressRequested: true, line1, landmark, pincode };
     if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return { reply: t(lang, "bad_pincode") };
     if (!line1 || !landmark || !pincode) return { reply: t(lang, "need_address") };
     try {

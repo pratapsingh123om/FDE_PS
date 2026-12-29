@@ -18,7 +18,7 @@ export function createIntentAssistant(apiKey: string) {
           model: "openrouter/free", max_tokens: 512, reasoning: { enabled: false },
           provider: { require_parameters: true, max_price: { prompt: 0, completion: 0 } },
           messages: [
-            { role: "system", content: "Classify a failed delivery customer's ordered semantic labels. Choose prepaid for a clear request to pay digitally, rto for an explicit request to send the parcel back, schedule for a retry, address for a location change, or human for an operator request. Respect negation. If the customer merely mentions a topic, expresses conflicting requests, or intent is uncertain, choose unclear." },
+            { role: "system", content: "Classify a failed delivery customer's ordered semantic labels. Choose prepaid for a clear request to pay digitally, rto for an explicit request to send the parcel back, schedule for a retry, address for a location change, or human for an operator request. The location label means the delivery destination. A change to that destination is address even if the customer has not supplied the new address yet. Examples: [self,want,connector,change,connector,location] => address. [location,change] => address. [location,negate,change] => unclear. Respect negation. If the customer merely mentions a topic, expresses conflicting requests, or intent is uncertain, choose unclear." },
             { role: "user", content: JSON.stringify(signals) },
           ],
           response_format: { type: "json_schema", json_schema: {
@@ -34,6 +34,11 @@ export function createIntentAssistant(apiKey: string) {
       const choice = payload.choices[0];
       if (choice.finish_reason === "stop" && !choice.message.refusal && choice.message.content) {
         result.intent = decision.parse(JSON.parse(choice.message.content)).intent;
+        // An explicit destination change only asks for details. Never infer a write.
+        if (result.intent === "unclear" && signals.includes("location") && signals.includes("change")
+          && signals.every(label => ["location", "change", "self", "want", "connector", "polite", "ask", "parcel", "dispatch"].includes(label))) {
+          result.intent = "address";
+        }
       }
     } catch { /* Keep provider errors, credentials and payloads out of logs. */ }
     return result;

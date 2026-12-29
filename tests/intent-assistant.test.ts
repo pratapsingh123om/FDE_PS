@@ -26,6 +26,21 @@ it.each(["Can I pay by card, call 9876543210", "pay by card at Hill Road", "pay 
   expect(request).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["I want to change the location", "address"],
+  ["Mujhe delivery ki jagah badalni hai", "address"],
+  ["मुझे डिलीवरी की जगह बदलनी है", "address"],
+  ["நான் இடத்தை மாற்ற வேண்டும்", "address"],
+  ["Do not change the location", "unclear"],
+  ["Change the location and pay by card", "unclear"],
+])("resolves clear delivery changes without overriding negation or conflicts: %s", async (text, expected) => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    choices: [{ finish_reason: "stop", message: { content: '{"intent":"unclear"}' } }],
+    usage: { prompt_tokens: 100, completion_tokens: 10 },
+  })));
+  expect((await assist(text))?.intent).toBe(expected);
+});
+
 it("falls back on provider errors, timeouts, and invalid decisions", async () => {
   const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429 }))
     .mockRejectedValueOnce(new Error("timeout"))

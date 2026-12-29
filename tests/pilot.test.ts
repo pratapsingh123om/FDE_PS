@@ -38,6 +38,19 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("Pilot acceptance", () => {
+  it("collects split address details after a location change on a non-address NDR", async () => {
+    const assist = vi.fn().mockResolvedValue({ intent: "address", inputTokens: 20, outputTokens: 4 });
+    engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000, {}, assist);
+    const c = await open();
+    for (const turn of ["I want to change the location", "Flat 12 Hill Road", "near City Library", "110016"]) {
+      await engine.receiveCustomerMessage(c.id, turn);
+    }
+    expect(c.pendingAction).toMatchObject({ type: "address", line1: "Flat 12 Hill Road", landmark: "City Library", pincode: "110016" });
+    expect(tms.checkPincode).toHaveBeenCalledWith("110016");
+    expect(tms.write).not.toHaveBeenCalled();
+    await engine.receiveCustomerMessage(c.id, "Yes");
+    expect(tms.write).toHaveBeenCalledTimes(1);
+  });
   it("uses AI for an ambiguous request and confirms the action through the existing TMS path", async () => {
     const assist = vi.fn().mockResolvedValue({ intent: "prepaid", inputTokens: 20, outputTokens: 4 });
     engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000, {}, assist);

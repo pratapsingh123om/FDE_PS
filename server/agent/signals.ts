@@ -6,20 +6,20 @@ const vocabulary = {
   self: "i me my myself mujhe main mera मेरी मुझे मैं எனக்கு நான்",
   polite: "please kindly zara कृपया தயவுசெய்து",
   ask: "can could may would kya क्या முடியுமா",
-  connector: "a an the it this that with by via to of for on at in as and using se par ko ka ki ke hai hain ho do is be from से पर को है हूँ",
+  connector: "a an the it this that with by via to of for on at in as and using se par ko ka ki ke hai hain ho do is be from से पर को की का के है हूँ",
   instead: "instead alternatively rather badle बदले பதிலாக",
   want: "want prefer like need chahiye चाहता चाहिए வேண்டும்",
   negate: "no not never without nahi nahin नहीं मत வேண்டாம் இல்லை",
   cash: "cash cod nakad नकद कैश பணம்",
   digital: "digital digitally electronically online card debit credit wallet cashless cardse कार्ड ऑनलाइन வங்கி கார்டு அட்டை",
   pay: "pay paying paid payment settle paisa bhugtan भुगतान देना कर सकता सकती செலுத்த செலுத்தலாமா",
-  parcel: "parcel package order shipment delivery सामान पार्सल पार்சல்",
+  parcel: "parcel package order shipment delivery डिलीवरी டெலிவரி सामान पार्सल पार்சல்",
   dispatch: "bring deliver send bhej भेज भेजना அனுப்ப",
   retry: "again another retry later dobara phir baad दोबारा फिर बाद மீண்டும் பிறகு",
   sender: "sender seller merchant विक्रेता விற்பனையாளர்",
   back: "back return वापस திருப்பி",
-  details: "location destination directions whereabouts जगह स्थान இடம்",
-  change: "change correct update different wrong badal बदल गलत மாற்ற",
+  location: "location destination directions whereabouts jagah jagha जगह स्थान लोकेशन இடம் இடத்தை இடத்தைக் முகவரியை",
+  change: "change correct update different wrong badal badalna badlo badli badalni badalwana karna karni बदल बदलना बदलनी बदलें गलत परिवर्तन மாற்ற மாற்றவும் மாற்றணும்",
   speak: "talk speak connect baat बात பேச",
   human: "human person someone operator representative agent specialist insaan इंसान कर्मचारी நபர் ஊழியர்",
   possess: "have got paas पास உள்ளது",
@@ -30,7 +30,7 @@ for (const [label, words] of Object.entries(vocabulary)) {
 }
 
 export const signalList = z.array(z.enum(Object.keys(vocabulary))).min(2).max(120)
-  .refine(labels => labels.some(s => ["digital", "retry", "sender", "back", "details", "human"].includes(s)));
+  .refine(labels => labels.some(s => ["digital", "retry", "sender", "back", "location", "human"].includes(s)));
 
 export function intentSignals(text: string): string[] | undefined {
   const phrase = text.normalize("NFC").trim().toLowerCase();

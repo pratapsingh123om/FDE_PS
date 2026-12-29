@@ -65,7 +65,7 @@ export interface Conversation {
   messages: Message[];
   timeline: TimelineEvent[];
   pendingAction?: PendingAction;
-  draft?: { date?: string; slot?: "morning" | "afternoon" | "evening"; line1?: string; landmark?: string; pincode?: string };
+  draft?: { addressRequested?: boolean; date?: string; slot?: "morning" | "afternoon" | "evening"; line1?: string; landmark?: string; pincode?: string };
   tenant?: string;
   contactHash?: string;
   writing?: boolean;

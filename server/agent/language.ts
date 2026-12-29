@@ -3,7 +3,7 @@ import type { Language } from "../domain.js";
 export function detectLanguage(text: string, preferred?: string | null): Language {
   if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
   if (/[\u0900-\u097F]/.test(text)) return "hi";
-  if (/\b(haan|nahi|kal|parso|bhaiya|bhej|chahiye|ghar|paas|galat|karo|shaam|subah|dopahar|sahi|wapas|bhejna)\b/i.test(text)) return "hinglish";
+  if (/\b(haan|nahi|kal|parso|bhaiya|bhej|chahiye|ghar|paas|galat|karo|shaam|subah|dopahar|sahi|wapas|bhejna|jagah|badalna|badalni|badlo|karna|karni)\b/i.test(text)) return "hinglish";
   if (/\b(tomorrow|today|deliver|delivery|morning|evening|afternoon|yes|please|cancel|return|address|confirm)\b/i.test(text)) return "en";
   return preferred === "ta" || preferred === "hi" || preferred === "hinglish" ? preferred : "en";
 }
