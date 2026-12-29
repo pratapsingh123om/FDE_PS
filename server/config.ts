@@ -5,6 +5,11 @@ const bool = (value: string | undefined, fallback: boolean) =>
 
 export const config = {
   hosted: process.env.VERCEL === "1",
+  agentMode: process.env.AGENT_MODE ?? "deterministic",
+  openAiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
+  openAiModel: process.env.OPENAI_MODEL?.trim() ?? "",
+  aiInputRate: Number(process.env.AI_INPUT_INR_PER_MILLION ?? 0),
+  aiOutputRate: Number(process.env.AI_OUTPUT_INR_PER_MILLION ?? 0),
   databaseUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || "",
   relaySecret: process.env.RELAY_SECRET ?? "",
   cronSecret: process.env.CRON_SECRET ?? "",

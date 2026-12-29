@@ -24,7 +24,7 @@ The 30 RPM limiter is shared by API key inside the process and uses a rolling 60
 
 The engine detects script/language each turn, starts from the NDR reason, collects only a valid action payload, and requires a yes/no confirmation. Invalid five-digit pincodes never reach TMS. Valid pincodes must pass the serviceability endpoint. STOP is applied immediately and later turns return no messages. Abuse closes politely without a write. Discount/refund requests receive a policy-safe alternative.
 
-Customer content is operational data in the local store, but it is never used in a third-party LLM prompt. The logger recursively redacts phone/address/API-key fields and masks phone numbers, pincodes, and email in free text.
+Hybrid mode can consult an OpenAI intent classifier when a turn has no deterministic action, pending confirmation or draft. The server maps fully recognized utterances to ordered, allowlisted semantic labels. Only those labels enter the request. Model output is validated against an intent enum. Confirmations, payment links, addresses and TMS credentials are handled locally. The logger redacts phone/address/API-key fields and masks phone numbers, pincodes and email in free text.
 
 ## Local-to-production path
 

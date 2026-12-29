@@ -72,6 +72,7 @@ export interface Conversation {
   attemptedAt?: string;
   paymentLink?: string;
   outcome?: { action: string; summary: string; completedAt: string };
+  aiUsage?: { calls: number; inputTokens: number; outputTokens: number };
   humanTakeover: boolean;
   reminderCount: number;
   nextReminderAt?: string;

@@ -18,6 +18,12 @@ The repository includes the Vite frontend, one Node.js function for the Express 
 | `EVAL_HOOKS_ENABLED` | Set to `true` on the evaluation deployment. The hosted default is `false`. |
 | `AUTO_SYNC_TMS` | Optional. Set to `true` to import the feed on scheduled runs. |
 | `AUTO_START_NDR` | Optional. Set to `true` to start chats for recent NDRs during sync. Operators share the customer links. |
+| `AGENT_MODE` | Defaults to `deterministic`. Set to `hybrid` to enable server-side intent assistance. |
+| `OPENAI_API_KEY` | Server-only secret for the hybrid assistant. |
+| `OPENAI_MODEL` | Chat Completions model available to your OpenAI project that supports strict JSON schema. |
+| `AI_INPUT_INR_PER_MILLION`, `AI_OUTPUT_INR_PER_MILLION` | Optional INR per million input/output tokens. Set to your model’s rates to include reported usage in estimated cost per rescue. Both default to zero. |
+
+After setting the hybrid variables, redeploy and check that `/api/health` returns `agentMode: "hybrid"`. This reports configuration. Verify provider access separately by sending “Could I settle by card instead?” in a fresh private customer chat. Inspect **AI intent check** in the shipment timeline. An `unavailable` decision indicates a provider or response failure. A missing key or model leaves the deterministic engine active.
 
 Generate a different secret for each secret field with this command. Store the output directly in Vercel's environment settings.
 

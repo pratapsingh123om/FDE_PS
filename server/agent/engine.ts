@@ -4,6 +4,7 @@ import type { Repository } from "../store.js";
 import type { TmsClient } from "../tms/client.js";
 import { TmsError } from "../tms/error.js";
 import { detectLanguage, noPattern, t, yesPattern } from "./language.js";
+import type { IntentAssistant } from "./intent-assistant.js";
 
 export type AgentTms = Pick<TmsClient, "getNdr" | "getShipment" | "checkPincode" | "write" | "matchesWrite">;
 type TmsFactory = (apiKey: string) => AgentTms;
@@ -35,6 +36,7 @@ export class ConversationEngine {
     private readonly reminderAfterMs: number,
     private readonly handoffAfterMs: number,
     private readonly brandPolicies: BrandPolicies = {},
+    private readonly assist?: IntentAssistant,
   ) {}
 
   async start(awb: string, apiKey?: string): Promise<{ conversation: Conversation; replies: Message[] }> {
@@ -248,6 +250,32 @@ export class ConversationEngine {
       }
       conversation.draft = { date, slot };
       return { reply: t(lang, "need_schedule") };
+    }
+    const hasAddressData = isAddressIntent(text) || /\d/.test(text);
+    if (!previous && !conversation.draft && !hasAddressData && this.assist && (conversation.aiUsage?.calls ?? 0) < 3) {
+      const result = await this.assist(text);
+      if (result) {
+        const usage = conversation.aiUsage ??= { calls: 0, inputTokens: 0, outputTokens: 0 };
+        usage.calls++;
+        usage.inputTokens += result.inputTokens;
+        usage.outputTokens += result.outputTokens;
+        this.addTimeline(conversation, "ai.intent", "AI intent check", result.intent);
+        switch (result.intent) {
+          case "prepaid":
+            return this.allowed(conversation, "prepaid") ? { pending: { type: "prepaid" } } : this.blockedByBrand(conversation);
+          case "rto":
+            return this.allowed(conversation, "rto") ? { pending: { type: "rto", reason: "Customer requested return to sender" } } : this.blockedByBrand(conversation);
+          case "address":
+            return this.allowed(conversation, "address") ? { reply: t(lang, "need_address") } : this.blockedByBrand(conversation);
+          case "schedule":
+            return this.allowed(conversation, "reattempt") ? { reply: t(lang, "need_schedule") } : this.blockedByBrand(conversation);
+          case "human":
+            conversation.status = "handoff";
+            conversation.humanTakeover = true;
+            this.addTimeline(conversation, "human.takeover", "Customer requested an operator");
+            return { reply: t(lang, "human") };
+        }
+      }
     }
     if (conversation.reasonCode !== "ADDRESS_ISSUE" && !isAddressIntent(text) && !conversation.draft?.line1 && !conversation.draft?.landmark && !/\d{5,7}/.test(text)) return {};
     const parsed = parseAddress(text, conversation.address.city);

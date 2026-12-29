@@ -5,6 +5,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { z } from "zod";
 import { ConversationEngine, type BrandPolicies } from "./agent/engine.js";
 import { config } from "./config.js";
+import { createIntentAssistant } from "./agent/intent-assistant.js";
 import { metrics } from "./metrics.js";
 import { safeLog } from "./privacy.js";
 import { SecretStore } from "./secrets.js";
@@ -13,6 +14,8 @@ import { PostgresStore } from "./postgres.js";
 import { TmsClient, TmsError } from "./tms/client.js";
 
 export async function createApplication() {
+  const assistant = config.agentMode === "hybrid" && config.openAiKey && config.openAiModel
+    ? createIntentAssistant(config.openAiKey, config.openAiModel) : undefined;
   const database = config.databaseUrl ? new PostgresStore(config.databaseUrl, config.relaySecret) : undefined;
   const local = database ? undefined : new Store(config.runtimePath, config.seedPath);
   const store: Repository = database ?? local!;
@@ -34,6 +37,7 @@ export async function createApplication() {
     config.reminderAfterMs,
     config.handoffAfterMs,
     brandPolicies,
+    assistant,
   );
 
   let inFlight: Promise<number> | undefined;
@@ -91,6 +95,7 @@ export async function createApplication() {
 
   app.get("/api/health", (_request, response) => response.json({
     ok: true, storage: database ? "postgres" : "local", tmsConfigured: Boolean(defaultKey()), evalHooksEnabled: config.evalHooksEnabled,
+    agentMode: assistant ? "hybrid" : "deterministic",
   }));
   app.get("/api/cron", asyncRoute(async (request, response) => {
     if (!config.cronSecret || request.get("authorization") !== "Bearer " + config.cronSecret) return response.sendStatus(401);
@@ -104,7 +109,7 @@ export async function createApplication() {
   app.get("/api/ops/overview", asyncRoute(async (_request, response) => {
     if (database) await engine.processReminders();
     const [conversations, ndrs] = await Promise.all([store.listConversations(), store.listNdrs()]);
-    response.json({ metrics: metrics(conversations), conversations, ndrs });
+    response.json({ metrics: metrics(conversations, config.aiInputRate, config.aiOutputRate), conversations, ndrs });
   }));
   app.get("/api/ops/conversations/:id", asyncRoute(async (request, response) => {
     const conversation = await store.getConversation(String(request.params.id));

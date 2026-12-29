@@ -38,6 +38,32 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("Pilot acceptance", () => {
+  it("uses AI for an ambiguous request and confirms the action through the existing TMS path", async () => {
+    const assist = vi.fn().mockResolvedValue({ intent: "prepaid", inputTokens: 20, outputTokens: 4 });
+    engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000, {}, assist);
+    const c = await open();
+    await engine.receiveCustomerMessage(c.id, "Could I settle by card instead?");
+    expect(c.pendingAction).toEqual({ type: "prepaid" });
+    expect(c.aiUsage).toEqual({ calls: 1, inputTokens: 20, outputTokens: 4 });
+    expect(tms.write).not.toHaveBeenCalled();
+    await engine.receiveCustomerMessage(c.id, "Yes");
+    expect(tms.write).toHaveBeenCalledTimes(1);
+    expect(assist).toHaveBeenCalledTimes(1);
+  });
+
+  it("enforces brand permissions, takeover, and STOP on the hybrid path", async () => {
+    const assist = vi.fn().mockResolvedValue({ intent: "prepaid", inputTokens: 20, outputTokens: 4 });
+    engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000,
+      { default: { tone: "concise", languages: ["en"], allowed_actions: ["reattempt"] } }, assist);
+    const c = await open();
+    await engine.receiveCustomerMessage(c.id, "Could I settle by card instead?");
+    expect(c.status).toBe("handoff");
+    await engine.receiveCustomerMessage(c.id, "Yes");
+    expect(tms.write).not.toHaveBeenCalled();
+    await engine.receiveCustomerMessage(c.id, "STOP");
+    expect(c.status).toBe("opted_out");
+    expect(assist).toHaveBeenCalledTimes(1);
+  });
   it.each([
     ["Could you try again today in the afternoon?", "reattempt"],
     ["Tomorrow evening works for me", "reattempt"],
