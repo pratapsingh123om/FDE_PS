@@ -4,7 +4,7 @@ import type { Repository } from "../store.js";
 import type { TmsClient } from "../tms/client.js";
 import { TmsError } from "../tms/error.js";
 import { detectLanguage, noPattern, t, yesPattern } from "./language.js";
-import type { IntentAssistant } from "./intent-assistant.js";
+import type { IntentAssistant } from "./signals.js";
 
 export type AgentTms = Pick<TmsClient, "getNdr" | "getShipment" | "checkPincode" | "write" | "matchesWrite">;
 type TmsFactory = (apiKey: string) => AgentTms;

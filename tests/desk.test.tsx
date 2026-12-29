@@ -110,6 +110,42 @@ it("public visitors can confirm a booking and see the timeline without an ops re
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it("public AI sends just labels and confirms prepaid locally", async () => {
+  const demo = new DemoDesk();
+  await demo.init();
+  const receive = vi.spyOn(demo.engine, "receiveCustomerMessage");
+  fetcher.mockClear().mockResolvedValueOnce(Response.json({ intent: "prepaid" }));
+  await act(async () => root.render(<App demo={demo} />));
+  openRow("DEMO-1001");
+  const send = document.querySelector<HTMLButtonElement>('[aria-label="Send reply"]')!;
+  act(() => type(document.querySelector("textarea")!, "Could I settle by card instead?"));
+  await act(async () => { send.click(); await receive.mock.results[0].value; });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const [url, options] = fetcher.mock.calls[0];
+  expect(url).toBe("/api/demo/intent");
+  expect(options.credentials).toBe("omit");
+  expect(JSON.parse(options.body)).toEqual({ signals: ["ask", "self", "pay", "connector", "digital", "instead"] });
+  expect(demo.overview().metrics.rescued).toBe(0);
+  expect(demo.listConversations()[0].pendingAction).toEqual({ type: "prepaid" });
+  act(() => button("Use example").click());
+  await act(async () => { send.click(); await receive.mock.results[1].value; });
+  act(() => button("Timeline").click());
+  expect(document.querySelector(".timeline")?.textContent).toContain("AI intent check");
+  expect(demo.overview().metrics.rescued).toBe(1);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("public demo falls back to clarification when the provider fails", async () => {
+  const demo = new DemoDesk();
+  await demo.init();
+  fetcher.mockRejectedValueOnce(new Error("offline"));
+  const c = demo.listConversations()[0];
+  await demo.engine.receiveCustomerMessage(c.id, "Could I settle by card instead?");
+  expect(c.status).toBe("active");
+  expect(c.pendingAction).toBeUndefined();
+  expect(c.timeline).toContainEqual(expect.objectContaining({ type: "ai.intent", detail: "unavailable" }));
+});
+
 it("public takeover allows both sides of the chat and stays isolated from other visitors", async () => {
   const demo = new DemoDesk();
   await demo.init();

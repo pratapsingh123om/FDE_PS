@@ -3,6 +3,21 @@ import type { Conversation, NdrEvent, NdrListItem } from "../server/domain";
 import { metrics } from "../server/metrics";
 import type { Repository } from "../server/store";
 import brands from "../config/brands.json";
+import { decision, intentSignals, type IntentAssistant } from "../server/agent/signals";
+
+const demoIntent: IntentAssistant = async text => {
+  const signals = intentSignals(text);
+  if (!signals) return;
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  try {
+    const response = await fetch("/api/demo/intent", {
+      method: "POST", credentials: "omit", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ signals }), signal: AbortSignal.timeout(8000),
+    });
+    if (response.ok) return { ...decision.parse(await response.json()), ...usage };
+  } catch { /* The local engine will ask for clarification. */ }
+  return { intent: "unavailable", ...usage };
+};
 
 const cases = [
   ["CUSTOMER_NOT_REACHABLE", "en", "Wakefit", "Aarav", "Mumbai", 399],
@@ -20,7 +35,7 @@ const cases = [
 const examples: Record<string, string> = {
   CUSTOMER_NOT_REACHABLE: "Please deliver tomorrow morning",
   ADDRESS_ISSUE: "Flat 12, Hill Road, near City Library, pin 110016",
-  COD_NOT_READY: "Can I pay online?",
+  COD_NOT_READY: "क्या मैं कार्ड से भुगतान कर सकता हूँ?",
   FUTURE_DELIVERY_REQUESTED: "Tomorrow evening",
   CUSTOMER_REFUSED: "I never ordered this",
 };
@@ -33,7 +48,7 @@ export function exampleReply(c: {status: string; language: string; reasonCode: s
   return examples[c.reasonCode];
 }
 
-// This adapter has no network, credentials or access to the production database.
+// Shipment state and writes stay in the browser. Only intent labels go to the API.
 export class DemoDesk implements Repository {
   private readonly conversations = new Map<string, Conversation>();
   private readonly shipments = new Map<string, Record<string, unknown>>();
@@ -66,7 +81,7 @@ export class DemoDesk implements Repository {
       return {result: shipment, reconciled: false};
     },
   };
-  readonly engine = new ConversationEngine(this, () => this.tms, () => "demo", 1800000, 1800000, brands as BrandPolicies);
+  readonly engine = new ConversationEngine(this, () => this.tms, () => "demo", 1800000, 1800000, brands as BrandPolicies, demoIntent);
 
   async init() {
     for (const event of this.feed.slice(0, 5)) {

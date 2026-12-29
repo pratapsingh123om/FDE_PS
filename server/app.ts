@@ -6,6 +6,7 @@ import { z } from "zod";
 import { ConversationEngine, type BrandPolicies } from "./agent/engine.js";
 import { config } from "./config.js";
 import { createIntentAssistant } from "./agent/intent-assistant.js";
+import { signalList } from "./agent/signals.js";
 import { metrics } from "./metrics.js";
 import { safeLog } from "./privacy.js";
 import { SecretStore } from "./secrets.js";
@@ -14,8 +15,10 @@ import { PostgresStore } from "./postgres.js";
 import { TmsClient, TmsError } from "./tms/client.js";
 
 export async function createApplication() {
-  const assistant = config.agentMode === "hybrid" && config.openAiKey && config.openAiModel
+  const provider = config.openAiKey
     ? createIntentAssistant(config.openAiKey, config.openAiModel) : undefined;
+  const assistant = config.agentMode === "hybrid" ? provider : undefined;
+  const demoAssistant = config.demoAiEnabled ? provider : undefined;
   const database = config.databaseUrl ? new PostgresStore(config.databaseUrl, config.relaySecret) : undefined;
   const local = database ? undefined : new Store(config.runtimePath, config.seedPath);
   const store: Repository = database ?? local!;
@@ -96,6 +99,27 @@ export async function createApplication() {
   app.get("/api/health", (_request, response) => response.json({
     ok: true, storage: database ? "postgres" : "local", tmsConfigured: Boolean(defaultKey()), evalHooksEnabled: config.evalHooksEnabled,
     agentMode: assistant ? "hybrid" : "deterministic",
+    demoAiEnabled: Boolean(demoAssistant),
+  }));
+  // Shared budgets survive serverless cold starts. Local development uses one process.
+  const localHits = new Map<string, number[]>();
+  const reserveDemo = async (key: string, limit: number, windowMs: number) => {
+    if (database) return database.reserveRequest(key, limit, windowMs);
+    const now = Date.now();
+    const hits = (localHits.get(key) ?? []).filter(time => now - time < windowMs);
+    if (hits.length >= limit) return 1;
+    localHits.set(key, [...hits, now]);
+    return 0;
+  };
+  app.post("/api/demo/intent", asyncRoute(async (request, response) => {
+    const { signals } = z.object({ signals: signalList }).strict().parse(request.body);
+    if (!demoAssistant) return response.sendStatus(503);
+    if (await reserveDemo("demo:minute", 20, 60_000) || await reserveDemo("demo:day", 300, 86_400_000)) {
+      return response.sendStatus(429);
+    }
+    const result = await demoAssistant.classify(signals);
+    if (result.intent === "unavailable") return response.sendStatus(503);
+    response.json({ intent: result.intent });
   }));
   app.get("/api/cron", asyncRoute(async (request, response) => {
     if (!config.cronSecret || request.get("authorization") !== "Bearer " + config.cronSecret) return response.sendStatus(401);

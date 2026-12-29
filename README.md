@@ -29,7 +29,9 @@ npm run dev
 
 Set `AGENT_MODE=hybrid`, `OPENAI_API_KEY` and `OPENAI_MODEL` in your private `.env`, then restart the API. Select a Chat Completions model with strict JSON schema support. The same three settings work on Vercel after a redeploy. Check the effective `agentMode` at `/api/health`.
 
-Use a fresh sandbox conversation in the customer chat or evaluation API and send “Could I settle by card instead?” The shipment timeline records the model decision as **AI intent check**. A prepaid proposal requires a separate confirmation before the TMS receives a write. The anonymous browser demo runs locally in the visitor’s browser.
+In the anonymous demo, open DEMO-1001 and send “Could I settle by card instead?” The timeline records the model decision as **AI intent check**. Confirm the proposal to simulate a prepaid update. You can also try the same phrase in a fresh sandbox customer chat or evaluation conversation in hybrid mode.
+
+The public demo uses the server's `OPENAI_API_KEY` independently of `AGENT_MODE`. Set `DEMO_AI_ENABLED=false` to disable it. The browser sends only approved concept labels to `POST /api/demo/intent`. The endpoint returns an intent and limits the entire demo to 20 calls per minute and 300 per rolling day. Hosted instances share these limits through PostgreSQL. The demo retains its own simulated shipments and conversation history in memory.
 
 The server sends a sequence of approved delivery concepts. Unrecognised vocabulary, names outside the vocabulary, numbers, addresses and email syntax keep the turn local. The adapter never includes conversation history or shipment fields. It allows up to three provider calls per conversation, with a five-second deadline per call. Provider failures fall back to the usual clarification. The existing cost-per-rescue estimate includes reported token usage when you set model-specific INR rates in the environment.
 

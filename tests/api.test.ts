@@ -28,6 +28,7 @@ beforeAll(async () => {
     runtimePath: join(dir, "runtime.json"), secretsPath: join(dir, "secrets.json"),
     seedPath: join(dir, "empty"), tmsApiKey: key, opsToken: "local-test", evalHooksEnabled: true,
     autoCreateSandbox: false, autoSyncTms: false, autoStartNdr: true,
+    openAiKey: "test-key", demoAiEnabled: true, agentMode: "deterministic",
   });
   vi.spyOn(TmsClient.prototype, "getNdr").mockImplementation(async function (this: TmsClient, awb) {
     if (awb === "BADKEY") throw new TmsError("Invalid key", 401);
@@ -58,6 +59,33 @@ it("SE-01, SE-05, SE-06 and SY-08 reject invalid requests without echoing keys",
   expect((await post(path + "/unknown/messages", {text:"Hello"})).status).toBe(404);
   expect((await fetch(base + "/api/ops/overview")).status).toBe(401);
   expect((await fetch(base + "/api/health")).ok).toBe(true);
+});
+
+it("allows only bounded anonymous demo classifications and keeps the provider key private", async () => {
+  const original = fetch;
+  const provider = vi.fn().mockResolvedValue(JSON.stringify({
+    choices: [{ finish_reason: "stop", message: { content: '{"intent":"prepaid"}' } }],
+    usage: { prompt_tokens: 20, completion_tokens: 5 },
+  }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (String(url).startsWith("https://api.openai.com/")) return new Response(await provider(options));
+    return original(url, options);
+  });
+  try {
+    const request = (body: object) => post("/api/demo/intent", body);
+    const valid = { signals: ["pay", "digital"] };
+    for (const body of [{ text: "test" }, { ...valid, awb: "DEMO-1001" }, { signals: ["digital", "9876543210"] }]) {
+      expect((await request(body)).status).toBe(400);
+    }
+    expect(provider).not.toHaveBeenCalled();
+    expect(await (await request(valid)).json()).toEqual({ intent: "prepaid" });
+    for (let i = 1; i < 20; i++) expect((await request(valid)).status).toBe(200);
+    expect((await request(valid)).status).toBe(429);
+    expect(provider).toHaveBeenCalledTimes(20);
+    expect(vi.mocked(TmsClient.prototype.write)).not.toHaveBeenCalled();
+  } finally {
+    vi.mocked(globalThis.fetch).mockRestore();
+  }
 });
 
 it("SY-02, SY-07 retain a complete feed and start only one conversation", async () => {

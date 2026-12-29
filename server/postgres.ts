@@ -151,15 +151,15 @@ export class PostgresStore implements Repository {
     }
   }
 
-  async reserveRequest(tenant: string, limit: number): Promise<number> {
+  async reserveRequest(tenant: string, limit: number, windowMs = 60000): Promise<number> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       await client.query("INSERT INTO relay_rate VALUES ($1, '{}') ON CONFLICT DO NOTHING", [tenant]);
       const { rows } = await client.query<{hits: string[]}>("SELECT hits FROM relay_rate WHERE tenant = $1 FOR UPDATE", [tenant]);
       const now = Date.now();
-      const hits = rows[0].hits.map(Number).filter(time => now - time < 60000);
-      const wait = hits.length >= limit ? hits[0] + 60050 - now : 0;
+      const hits = rows[0].hits.map(Number).filter(time => now - time < windowMs);
+      const wait = hits.length >= limit ? hits[0] + windowMs + 50 - now : 0;
       if (!wait) await client.query("UPDATE relay_rate SET hits = $2 WHERE tenant = $1", [tenant, [...hits, now]]);
       await client.query("COMMIT");
       return wait;
