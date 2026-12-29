@@ -19,7 +19,7 @@ const vocabulary = {
   sender: "sender seller merchant विक्रेता விற்பனையாளர்",
   back: "back return वापस திருப்பி",
   location: "location destination directions whereabouts jagah jagha जगह स्थान लोकेशन இடம் இடத்தை இடத்தைக் முகவரியை",
-  change: "change correct update different wrong badal badalna badlo badli badalni badalwana karna karni बदल बदलना बदलनी बदलें गलत परिवर्तन மாற்ற மாற்றவும் மாற்றணும்",
+  change: "change correct update different wrong galat badal badalna badlo badli badalni badalwana karna karni बदल बदलना बदलनी बदलें गलत परिवर्तन மாற்ற மாற்றவும் மாற்றணும்",
   speak: "talk speak connect baat बात பேச",
   human: "human person someone operator representative agent specialist insaan इंसान कर्मचारी நபர் ஊழியர்",
   possess: "have got paas पास உள்ளது",
@@ -43,6 +43,11 @@ export function intentSignals(text: string): string[] | undefined {
     signals.push(signal);
   }
   if (signalList.safeParse(signals).success) return signals;
+}
+
+export function isLocationChange(signals: string[]) {
+  return signals.includes("location") && signals.includes("change")
+    && signals.every(label => ["location", "change", "self", "want", "connector", "polite", "ask", "parcel", "dispatch"].includes(label));
 }
 
 export const intents = ["prepaid", "rto", "schedule", "address", "human", "unclear"] as const;

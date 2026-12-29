@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { decision, intents, intentSignals, type AssistantResult, type IntentAssistant } from "./signals.js";
+import { decision, intents, intentSignals, isLocationChange, type AssistantResult, type IntentAssistant } from "./signals.js";
 export type { IntentAssistant } from "./signals.js";
 
 const completion = z.object({
@@ -35,8 +35,7 @@ export function createIntentAssistant(apiKey: string) {
       if (choice.finish_reason === "stop" && !choice.message.refusal && choice.message.content) {
         result.intent = decision.parse(JSON.parse(choice.message.content)).intent;
         // An explicit destination change only asks for details. Never infer a write.
-        if (result.intent === "unclear" && signals.includes("location") && signals.includes("change")
-          && signals.every(label => ["location", "change", "self", "want", "connector", "polite", "ask", "parcel", "dispatch"].includes(label))) {
+        if (result.intent === "unclear" && isLocationChange(signals)) {
           result.intent = "address";
         }
       }

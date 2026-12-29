@@ -4,7 +4,7 @@ import type { Repository } from "../store.js";
 import type { TmsClient } from "../tms/client.js";
 import { TmsError } from "../tms/error.js";
 import { detectLanguage, noPattern, t, yesPattern } from "./language.js";
-import type { IntentAssistant } from "./signals.js";
+import { intentSignals, isLocationChange, type IntentAssistant } from "./signals.js";
 
 export type AgentTms = Pick<TmsClient, "getNdr" | "getShipment" | "checkPincode" | "write" | "matchesWrite">;
 type TmsFactory = (apiKey: string) => AgentTms;
@@ -278,6 +278,12 @@ export class ConversationEngine {
             return { reply: t(lang, "human") };
         }
       }
+    }
+    if (!hasAddressData && !conversation.draft && isLocationChange(intentSignals(text) ?? [])) {
+      if (!this.allowed(conversation, "address")) return this.blockedByBrand(conversation);
+      conversation.draft = { addressRequested: true };
+      this.addTimeline(conversation, "agent.address", "Location change recognized locally");
+      return { reply: t(lang, "need_address") };
     }
     if (conversation.reasonCode !== "ADDRESS_ISSUE" && !isAddressIntent(text) && !conversation.draft?.addressRequested && !conversation.draft?.line1 && !conversation.draft?.landmark && !/\d{5,7}/.test(text)) return {};
     const parsed = parseAddress(text, conversation.address.city);

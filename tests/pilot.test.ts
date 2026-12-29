@@ -38,6 +38,17 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("Pilot acceptance", () => {
+  it.each(["delivery ki jagah galat hai", "मुझे स्थान बदलना है", "நான் இடத்தை மாற்றணும்", "jagah badalni chahiye"])(
+    "handles a rate-limited address request locally: %s", async text => {
+      const assist = vi.fn().mockResolvedValue({ intent: "unavailable", inputTokens: 0, outputTokens: 0 });
+      engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000, {}, assist);
+      const c = await open();
+      await engine.receiveCustomerMessage(c.id, text);
+      expect(c.draft?.addressRequested).toBe(true);
+      expect(c.timeline.some(e => e.type === "agent.address")).toBe(true);
+      expect(tms.write).not.toHaveBeenCalled();
+    },
+  );
   it("collects split address details after a location change on a non-address NDR", async () => {
     const assist = vi.fn().mockResolvedValue({ intent: "address", inputTokens: 20, outputTokens: 4 });
     engine = new ConversationEngine(store, () => tms, () => key, 20000, 20000, {}, assist);
